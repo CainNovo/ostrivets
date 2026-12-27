@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -125,6 +126,15 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
     val timerInfo by Hub.timerDiagnostics.collectAsState()
     val pkgUri = Uri.fromParts("package", c.packageName, null)
     fun set(change: (Settings) -> Settings) = Prefs.update(c, change)
+    var sampleBlocked by remember { mutableStateOf(false) }
+    if (sampleBlocked) {
+        SampleBlockedDialog(
+            env, s, access,
+            openAccessibility = { c.go(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS) },
+            keepOnFullscreen = { set { it.copy(hideFullscreen = false) } },
+            close = { sampleBlocked = false },
+        )
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp),
@@ -179,7 +189,8 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
             Size("Зсув по вертикалі", s.offsetYDp, -12..20) { v -> set { it.copy(offsetYDp = v) } }
             Button(
                 {
-                    Hub.showTransient(
+                    if (Hub.env.value.hiddenBecause(s) != null) sampleBlocked = true
+                    else Hub.showTransient(
                         NoteEvent(
                             "sample", c.packageName, "Відправник",
                             "Так виглядає текст сповіщення, коли острівець розгорнуто.",
@@ -217,6 +228,55 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
         }
         Hint("Версія ${BuildConfig.VERSION_NAME}")
     }
+}
+
+/** Пояснює, чому приклад не з'явився, і веде туди, де це виправити. */
+@Composable
+private fun SampleBlockedDialog(
+    env: Env,
+    s: Settings,
+    access: Access,
+    openAccessibility: () -> Unit,
+    keepOnFullscreen: () -> Unit,
+    close: () -> Unit,
+) {
+    val why = env.hiddenBecause(s)
+    val text: String
+    val action: Pair<String, () -> Unit>?
+    when {
+        why == null -> {
+            text = "Тепер острівець може з'явитися. Натисни «Показати приклад» ще раз."
+            action = null
+        }
+        !env.running && access.accessibility -> {
+            text = "Дозвіл надано, але служба не працює. Вимкни «Острівець» у спеціальних " +
+                "можливостях і ввімкни знову."
+            action = "Відкрити" to openAccessibility
+        }
+        !env.running -> {
+            text = "Немає дозволу «Спеціальні можливості». Знайди там «Острівець» серед " +
+                "установлених застосунків і ввімкни."
+            action = "Надати" to openAccessibility
+        }
+        env.fullscreen && !env.locked && !env.landscape -> {
+            text = "Телефон повідомляє про повноекранний режим, а в ньому острівець ховається."
+            action = "Не ховати" to keepOnFullscreen
+        }
+        else -> {
+            text = "Причина: $why."
+            action = null
+        }
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(if (why == null) "Готово" else "Острівець зараз схований") },
+        text = { Text(text) },
+        confirmButton = {
+            if (action != null) Button({ close(); action.second() }) { Text(action.first) }
+            else TextButton(close) { Text("Зрозуміло") }
+        },
+        dismissButton = action?.let { { TextButton(close) { Text("Закрити") } } },
+    )
 }
 
 private data class AppRow(val pkg: String, val name: String, val icon: ImageBitmap?)
