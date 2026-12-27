@@ -1,0 +1,314 @@
+package ua.cainnovo.ostrivets
+
+import android.annotation.SuppressLint
+import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings as SystemSettings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+class MainActivity : ComponentActivity() {
+    private var access by mutableStateOf(Access())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Prefs.load(this)
+        setContent {
+            val dark = isSystemInDarkTheme()
+            val c = LocalContext.current
+            MaterialTheme(if (dark) dynamicDarkColorScheme(c) else dynamicLightColorScheme(c)) {
+                Surface(Modifier.fillMaxSize()) {
+                    var apps by rememberSaveable { mutableStateOf(false) }
+                    BackHandler(apps) { apps = false }
+                    if (apps) AppsScreen { apps = false } else MainScreen(access) { apps = true }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        access = Access.read(this)
+    }
+}
+
+data class Access(
+    val notifications: Boolean = false,
+    val accessibility: Boolean = false,
+    val battery: Boolean = false,
+) {
+    companion object {
+        fun read(c: Context): Access {
+            val island = ComponentName(c, IslandService::class.java)
+            val enabled = SystemSettings.Secure
+                .getString(c.contentResolver, SystemSettings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+                .orEmpty().split(':').any { ComponentName.unflattenFromString(it) == island }
+            return Access(
+                notifications = c.getSystemService(NotificationManager::class.java)
+                    .isNotificationListenerAccessGranted(ComponentName(c, NotifService::class.java)),
+                accessibility = enabled,
+                battery = c.getSystemService(PowerManager::class.java)
+                    .isIgnoringBatteryOptimizations(c.packageName),
+            )
+        }
+    }
+}
+
+private fun Context.go(action: String, uri: Uri? = null, extras: Intent.() -> Unit = {}) {
+    runCatching { startActivity(Intent(action, uri).apply(extras)) }
+        .onFailure { runCatching { startActivity(Intent(SystemSettings.ACTION_SETTINGS)) } }
+}
+
+@SuppressLint("BatteryLife")
+@Composable
+private fun MainScreen(access: Access, openApps: () -> Unit) {
+    val c = LocalContext.current
+    val s by Prefs.flow.collectAsState()
+    val env by Hub.env.collectAsState()
+    val timerInfo by Hub.timerDiagnostics.collectAsState()
+    val pkgUri = Uri.fromParts("package", c.packageName, null)
+    fun set(change: (Settings) -> Settings) = Prefs.update(c, change)
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Острівець", style = MaterialTheme.typography.headlineMedium)
+        val why = env.hiddenBecause(s)
+        Text(
+            if (why == null) "Працює" else "Зараз не показується: $why",
+            color = if (why == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        )
+
+        Section("Дозволи") {
+            Step("1. Доступ до сповіщень", access.notifications) {
+                c.go(SystemSettings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS) {
+                    putExtra(
+                        SystemSettings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                        ComponentName(c, NotifService::class.java).flattenToString(),
+                    )
+                }
+            }
+            Step("2. Спеціальні можливості", access.accessibility) {
+                c.go(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS)
+            }
+            Step("3. Робота без обмежень батареї", access.battery) {
+                c.go(SystemSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)
+            }
+            if (!access.notifications || !access.accessibility) {
+                Hint(
+                    "Якщо перемикач сірий: відкрий відомості про застосунок, натисни ⋮ угорі " +
+                        "й вибери «Дозволити обмежені налаштування»."
+                )
+                TextButton({ c.go(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri) }) {
+                    Text("Відомості про застосунок")
+                }
+            }
+        }
+
+        Section("Що показувати") {
+            Toggle("Музика", s.music) { v -> set { it.copy(music = v) } }
+            Toggle("Заряджання", s.charging) { v -> set { it.copy(charging = v) } }
+            Toggle("Таймер", s.timer) { v -> set { it.copy(timer = v) } }
+            Toggle("Сповіщення", s.notes) { v -> set { it.copy(notes = v) } }
+            if (s.notes) OutlinedButton(openApps, Modifier.fillMaxWidth()) { Text("Вибрати застосунки") }
+            Toggle("Ховати на повному екрані", s.hideFullscreen) { v -> set { it.copy(hideFullscreen = v) } }
+        }
+
+        Section("Розмір і положення") {
+            Size("Ширина", s.widthDp, 120..260) { v -> set { it.copy(widthDp = v) } }
+            Size("Висота", s.heightDp, 24..44) { v -> set { it.copy(heightDp = v) } }
+            Size("Зсув по горизонталі", s.offsetXDp, -20..20) { v -> set { it.copy(offsetXDp = v) } }
+            Size("Зсув по вертикалі", s.offsetYDp, -12..20) { v -> set { it.copy(offsetYDp = v) } }
+            Button(
+                {
+                    Hub.showTransient(
+                        NoteEvent(
+                            "sample", c.packageName, "Відправник",
+                            "Так виглядає текст сповіщення, коли острівець розгорнуто.",
+                            runCatching { c.packageManager.getApplicationIcon(c.packageName).toBitmap(96, 96) }
+                                .getOrNull(),
+                            null, false,
+                        )
+                    )
+                },
+                Modifier.fillMaxWidth(),
+            ) { Text("Показати приклад") }
+            TextButton({
+                val d = Settings()
+                set {
+                    it.copy(
+                        widthDp = d.widthDp, heightDp = d.heightDp,
+                        offsetXDp = d.offsetXDp, offsetYDp = d.offsetYDp,
+                    )
+                }
+            }) { Text("Повернути стандартні") }
+        }
+
+        Section("Перевірка таймера") {
+            Hint(
+                if (timerInfo == null) "Запусти таймер у годиннику й повернися сюди."
+                else "Якщо таймер не з'являється в острівці, скопіюй ці дані й надішли в чат із Claude."
+            )
+            timerInfo?.let { info ->
+                Text(info, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton({
+                    c.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("timer", info))
+                }) { Text("Скопіювати") }
+            }
+        }
+        Hint("Версія ${BuildConfig.VERSION_NAME}")
+    }
+}
+
+private data class AppRow(val pkg: String, val name: String, val icon: ImageBitmap?)
+
+@Composable
+private fun AppsScreen(back: () -> Unit) {
+    val c = LocalContext.current
+    val s by Prefs.flow.collectAsState()
+    val apps by produceState<List<AppRow>?>(null) {
+        value = withContext(Dispatchers.IO) {
+            val pm = c.packageManager
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .map { it.activityInfo.applicationInfo }
+                .distinctBy { it.packageName }
+                .filter { it.packageName != c.packageName }
+                .map { a ->
+                    AppRow(
+                        a.packageName, pm.getApplicationLabel(a).toString(),
+                        runCatching { pm.getApplicationIcon(a).toBitmap(96, 96).asImageBitmap() }.getOrNull(),
+                    )
+                }
+                .sortedBy { it.name.lowercase() }
+        }
+    }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
+        TextButton(back) { Text("‹ Назад") }
+        Text("Чиї сповіщення показувати", style = MaterialTheme.typography.titleLarge)
+        val list = apps
+        if (list == null) Hint("Завантажую список…")
+        else LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
+            items(list, key = { it.pkg }) { a ->
+                val on = a.pkg !in s.blocked
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { toggleApp(c, a.pkg, !on) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    a.icon?.let { Image(remember(it) { it }, null, Modifier.size(32.dp)) }
+                    Spacer(Modifier.width(12.dp))
+                    Text(a.name, Modifier.weight(1f))
+                    Switch(on, { toggleApp(c, a.pkg, it) })
+                }
+            }
+        }
+    }
+}
+
+private fun toggleApp(c: Context, pkg: String, on: Boolean) =
+    Prefs.update(c) { it.copy(blocked = if (on) it.blocked - pkg else it.blocked + pkg) }
+
+@Composable
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Step(title: String, done: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f))
+        if (done) TextButton(onClick) { Text("Надано") } else Button(onClick) { Text("Надати") }
+    }
+}
+
+@Composable
+private fun Toggle(title: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!value) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, Modifier.weight(1f))
+        Switch(value, onChange)
+    }
+}
+
+@Composable
+private fun Size(title: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    Column {
+        Text("$title: $value")
+        Slider(
+            value.toFloat(), { onChange(it.roundToInt()) },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+        )
+    }
+}
+
+@Composable
+private fun Hint(text: String) = Text(
+    text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+)

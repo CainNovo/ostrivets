@@ -1,0 +1,39 @@
+name: Збірка APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Тести й збірка
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace testReleaseUnitTest assembleRelease
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/ostrivets-$(cat VERSION).apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: out/*.apk
+      - name: Реліз
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(cat VERSION)
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "Реліз v$V уже є: щоб випустити новий, зміни VERSION."
+            exit 0
+          fi
+          awk -v v="## $V" 'index($0,v)==1{p=1;next} /^## /{p=0} p' CHANGELOG.md > notes.md
+          gh release create "v$V" out/*.apk --title "Острівець $V" --notes-file notes.md --target "$GITHUB_SHA"
