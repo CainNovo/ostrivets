@@ -97,6 +97,27 @@ class FormatTest {
         assertEquals(g.pill(timer).width, g.pill(timer.copy(text = "9:11")).width, 0.01f)
     }
 
+    @Test fun ago() {
+        assertEquals("щойно", Format.ago(-5_000))
+        assertEquals("5 хв", Format.ago(5 * 60_000L + 100))
+        assertEquals("2 год", Format.ago(150 * 60_000L))
+        assertEquals("3 дн", Format.ago(80 * 3_600_000L))
+    }
+
+    @Test fun notes() {
+        fun note(k: String, t: String = "текст") = NoteEvent(k, "p", "Олена", t, null, null, false)
+        val e = NotesEvent(listOf(note("a"), note("b", "слово ".repeat(60)), note("c")), "b")
+        assertEquals(1, e.index)
+        assertEquals("a", e.copy(viewed = "немає").current.key)
+        val m = Measure { t, sp -> t.length * sp * 0.55f }
+        val g = Geometry(Settings(widthDp = 100), Camera(540, 53, 60), 3f, 1f, 1080, StatusData(), m)
+        val one = NotesEvent(listOf(note("a")), null)
+        assertEquals(g.pill(note("a")).width, g.pill(one).width, 0.01f)
+        assertEquals(true, g.pill(e).width < g.pill(one).width)
+        assertEquals(true, g.card(e, 0).height > g.card(e.copy(viewed = "a"), 0).height)
+        assertEquals(true, g.card(e, 0).top + g.card(e, 0).height < 320f)
+    }
+
     @Test fun position() {
         val m = MusicEvent("p", "t", "a", null, true, durationMs = 10_000, positionMs = 2_000, positionTime = 100)
         assertEquals(5_000L, m.positionAt(3_100))

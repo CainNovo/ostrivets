@@ -23,6 +23,17 @@ object Format {
     /** Позиція в треку: 0:50, 1:04:05. */
     fun clock(ms: Long): String = countdown(ms / 1000 * 1000)
 
+    /** Скільки часу минуло: щойно, 5 хв, 2 год, 3 дн. */
+    fun ago(ms: Long): String {
+        val min = ms / 60_000
+        return when {
+            min < 1 -> "щойно"
+            min < 60 -> "$min хв"
+            min < 24 * 60 -> "${min / 60} год"
+            else -> "${min / (24 * 60)} дн"
+        }
+    }
+
     /** Швидкість мережі: 512 КБ/с, 1,2 МБ/с. */
     fun speed(bytes: Long): String {
         val kb = bytes / 1024

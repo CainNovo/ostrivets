@@ -67,6 +67,18 @@ data class NoteEvent(
     val icon: Bitmap?,
     val open: PendingIntent?,
     val autoCancel: Boolean,
+    val time: Long = 0,
+    val actions: List<NoteAction> = emptyList(),
 ) : Event {
     override val id get() = "note:$key"
+}
+
+/** [reply]: дія просить ввести текст, поки що відкриває застосунок. */
+data class NoteAction(val title: String, val intent: PendingIntent, val reply: Boolean)
+
+/** Сповіщення зі шторки, найновіші спочатку. [viewed]: ключ того, що зараз гортають. */
+data class NotesEvent(val notes: List<NoteEvent>, val viewed: String?) : Event {
+    override val id get() = "notes"
+    val index get() = notes.indexOfFirst { it.key == viewed }.coerceAtLeast(0)
+    val current get() = notes[index]
 }

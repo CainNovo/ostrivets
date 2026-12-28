@@ -5,14 +5,16 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+/** Що показувати, коли немає подій. */
+enum class Idle(val title: String) { NOTES("Сповіщення"), STATUS("Статуси"), NOTHING("Нічого") }
+
 data class Settings(
     val music: Boolean = true,
     val charging: Boolean = true,
     val timer: Boolean = true,
     val notes: Boolean = true,
     val hideFullscreen: Boolean = true,
-    /** Показувати статуси, коли немає подій. */
-    val always: Boolean = false,
+    val idle: Idle = Idle.NOTES,
     val left: List<Status> = listOf(Status.SOUND, Status.WIFI),
     val right: List<Status> = listOf(Status.MOBILE, Status.BATTERY),
     /** Що дозволено показувати в розгорнутій панелі. */
@@ -48,7 +50,7 @@ object Prefs {
             timer = p.getBoolean("timer", d.timer),
             notes = p.getBoolean("notes", d.notes),
             hideFullscreen = p.getBoolean("hideFullscreen", d.hideFullscreen),
-            always = p.getBoolean("always", d.always),
+            idle = Idle.entries.find { it.name == p.getString("idle", null) } ?: d.idle,
             left = p.getString("left", null)?.let(Status::parse) ?: d.left,
             right = p.getString("right", null)?.let(Status::parse) ?: d.right,
             panel = p.getString("panel", null)?.let { Status.parse(it).toSet() } ?: d.panel,
@@ -72,7 +74,7 @@ object Prefs {
             putBoolean("timer", s.timer)
             putBoolean("notes", s.notes)
             putBoolean("hideFullscreen", s.hideFullscreen)
-            putBoolean("always", s.always)
+            putString("idle", s.idle.name)
             putString("left", Status.save(s.left))
             putString("right", Status.save(s.right))
             putString("panel", Status.save(s.panel.toList()))

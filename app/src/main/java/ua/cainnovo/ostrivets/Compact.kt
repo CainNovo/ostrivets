@@ -39,6 +39,8 @@ class CompactSize(
             m.width("00:00", 13f),
             m.width(zeros(e.endAt?.let { Format.countdown(it - System.currentTimeMillis()) } ?: e.text.orEmpty()), 13f),
         )
+        is NotesEvent ->
+            if (e.notes.size == 1) halves(e.current) else ICON to m.width("${e.notes.size}", 13f)
         is NoteEvent -> {
             val text = notePreview(e, s)
             if (text == null) {

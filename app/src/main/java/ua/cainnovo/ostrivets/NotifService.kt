@@ -11,6 +11,11 @@ import androidx.core.graphics.drawable.toBitmap
 
 class NotifService : NotificationListenerService() {
     private var media: MediaWatcher? = null
+    private val icons = mutableMapOf<String, Bitmap?>()
+
+    private class Entry(val note: NoteEvent, val group: String, val summary: Boolean)
+
+    private val shade = mutableMapOf<String, Entry>()
     private val seen = mutableSetOf<String>()
     private val watches = mutableMapOf<String, TimerWatch>()
 
@@ -21,11 +26,14 @@ class NotifService : NotificationListenerService() {
         media = MediaWatcher(this).also { it.start() }
         val active = runCatching { activeNotifications }.getOrNull().orEmpty()
         seen.clear()
+        shade.clear()
         active.forEach {
             seen += it.key
             remember(it)
             if (it.packageName in CLOCKS) handleClock(it)
+            keep(it)
         }
+        publishNotes(false)
     }
 
     override fun onListenerDisconnected() {
@@ -43,11 +51,14 @@ class NotifService : NotificationListenerService() {
         media = null
         instance = null
         Hub.setTimer(null)
+        Hub.setNotes(emptyList(), false)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {
         val first = seen.add(sbn.key)
         remember(sbn)
+        keep(sbn)
+        publishNotes(first && sbn.key in shade)
         if (sbn.packageName in CLOCKS && handleClock(sbn)) return
         if (shouldShow(sbn, rankingMap, first)) Hub.showTransient(toNote(sbn))
     }
@@ -55,9 +66,45 @@ class NotifService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         seen -= sbn.key
         watches -= sbn.key
+        if (shade.remove(sbn.key) != null) publishNotes(false)
         Hub.removeTimer(sbn.key)
         Hub.removeNote(sbn.key)
     }
+
+    /** Список для острівця: лише те, що можна змахнути, без плеєра й порожніх. */
+    private fun keep(sbn: StatusBarNotification) {
+        val n = sbn.notification
+        val x = n.extras
+        val empty = x.getCharSequence(Notification.EXTRA_TITLE).isNullOrBlank() &&
+            x.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank()
+        if (!sbn.isClearable || empty || sbn.packageName == packageName ||
+            x.containsKey(Notification.EXTRA_MEDIA_SESSION)
+        ) {
+            shade -= sbn.key
+        } else {
+            shade[sbn.key] = Entry(toNote(sbn), sbn.groupKey, n.flags and Notification.FLAG_GROUP_SUMMARY != 0)
+        }
+    }
+
+    private fun publishNotes(arrived: Boolean) {
+        // Заголовок групи рахуємо, лише якщо самих сповіщень групи немає.
+        val withChildren = shade.values.filter { !it.summary }.map { it.group }.toSet()
+        Hub.setNotes(
+            shade.values.filter { !it.summary || it.group !in withChildren }
+                .map { it.note }.sortedByDescending { it.time },
+            arrived,
+        )
+    }
+
+    private fun actions(n: Notification) = n.actions.orEmpty()
+        .filter { it.actionIntent != null && !it.title.isNullOrBlank() && !it.isContextual }
+        .take(3)
+        .map { a ->
+            NoteAction(
+                a.title.toString(), a.actionIntent,
+                a.remoteInputs.orEmpty().any { it.allowFreeFormInput },
+            )
+        }
 
     private fun remember(sbn: StatusBarNotification) {
         if (sbn.isOngoing) return
@@ -101,6 +148,8 @@ class NotifService : NotificationListenerService() {
             icon = icon(sbn),
             open = n.contentIntent,
             autoCancel = n.flags and Notification.FLAG_AUTO_CANCEL != 0,
+            time = sbn.postTime,
+            actions = actions(n),
         )
     }
 
@@ -108,11 +157,13 @@ class NotifService : NotificationListenerService() {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault("Сповіщення")
 
-    private fun icon(sbn: StatusBarNotification): Bitmap? = runCatching {
-        packageManager.getApplicationIcon(sbn.packageName).toBitmap(96, 96)
-    }.recoverCatching {
-        sbn.notification.smallIcon.loadDrawable(this)!!.toBitmap(96, 96)
-    }.getOrNull()
+    private fun icon(sbn: StatusBarNotification): Bitmap? = icons.getOrPut(sbn.packageName) {
+        runCatching {
+            packageManager.getApplicationIcon(sbn.packageName).toBitmap(96, 96)
+        }.recoverCatching {
+            sbn.notification.smallIcon.loadDrawable(this)!!.toBitmap(96, 96)
+        }.getOrNull()
+    }
 
     /** Повертає true, якщо це сповіщення таймера і його час вдалося прочитати. */
     private fun handleClock(sbn: StatusBarNotification): Boolean {

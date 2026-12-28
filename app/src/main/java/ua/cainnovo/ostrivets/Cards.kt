@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,13 +56,14 @@ import kotlinx.coroutines.launch
 @Composable
 fun CardContent(e: Event, rows: List<List<Status>>, status: StatusData, wave: Color) {
     if (e is MusicEvent) return MusicCard(e, wave)
+    if (e is NotesEvent) return NotesPager(e)
     Box(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 6.dp)) {
         when (e) {
             StatusEvent -> StatusPanel(rows, status)
             is ChargingEvent -> ChargingCard(e)
             is TimerEvent -> TimerCard(e)
             is NoteEvent -> NoteCard(e)
-            is MusicEvent -> Unit
+            is MusicEvent, is NotesEvent -> Unit
         }
     }
 }
@@ -233,5 +237,85 @@ private fun NoteCard(e: NoteEvent) = Row(Modifier.fillMaxWidth()) {
             e.text, color = Muted, fontSize = 13.sp, lineHeight = 18.sp,
             maxLines = Geometry.NOTE_LINES, overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+// ---------- Сповіщення зі шторки ----------
+
+/** Рядок біля камери: коли прийшло і яке за рахунком. */
+@Composable
+fun NotesHeader(e: NotesEvent) {
+    if (e.notes.isEmpty()) return
+    Row(Modifier.fillMaxSize().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label(Format.ago(System.currentTimeMillis() - e.current.time), Muted, 12.sp)
+        Spacer(Modifier.weight(1f))
+        if (e.notes.size > 1) Label("${e.index + 1} з ${e.notes.size}", Muted, 12.sp)
+    }
+}
+
+@Composable
+private fun NotesPager(e: NotesEvent) {
+    val notes by rememberUpdatedState(e.notes)
+    val pager = rememberPagerState(initialPage = e.index) { notes.size }
+    LaunchedEffect(pager) {
+        snapshotFlow { notes.getOrNull(pager.currentPage)?.key }.collect { it?.let(Hub::viewNote) }
+    }
+    Column(Modifier.fillMaxSize()) {
+        HorizontalPager(
+            pager, Modifier.fillMaxWidth().weight(1f),
+            key = { notes.getOrNull(it)?.key ?: it },
+        ) { page ->
+            notes.getOrNull(page)?.let { note ->
+                Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
+                    Box(Modifier.weight(1f).padding(top = 4.dp)) { NoteCard(note) }
+                    NoteActions(note)
+                }
+            }
+        }
+        if (e.notes.size > 1) Dots(e.notes.size, pager.currentPage)
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun NoteActions(e: NoteEvent) {
+    val context = LocalContext.current
+    Row(
+        Modifier.fillMaxWidth().height(38.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        e.actions.forEach { a ->
+            Box(
+                Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(Color(0xFF2C2C2C))
+                    .clickable { Opener.act(context, e, a) }.padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) { Label(a.title, Color.White, 12.sp) }
+        }
+        Box(
+            Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF2C2C2C))
+                .clickable { NotifService.dismiss(e.key) },
+            contentAlignment = Alignment.Center,
+        ) { Icon(R.drawable.ic_close, Color.White, 18.dp, "Очистити") }
+    }
+}
+
+/** Щонайбільше сім крапок: довгий ряд усе одно не порахувати. */
+@Composable
+private fun Dots(count: Int, current: Int) {
+    val shown = minOf(count, 7)
+    val first = (current - shown / 2).coerceIn(0, count - shown)
+    Row(
+        Modifier.fillMaxWidth().height(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        repeat(shown) { i ->
+            Box(
+                Modifier.size(5.dp).background(
+                    if (first + i == current) Color.White else Color(0xFF5E5E5E), CircleShape,
+                )
+            )
+        }
     }
 }

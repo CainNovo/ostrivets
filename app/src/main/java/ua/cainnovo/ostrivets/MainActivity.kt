@@ -205,10 +205,24 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
             Toggle("Ховати на повному екрані", s.hideFullscreen) { v -> set { it.copy(hideFullscreen = v) } }
         }
 
-        Section("Постійний острівець") {
-            Toggle("Показувати завжди", s.always) { v -> set { it.copy(always = v) } }
-            Hint("Коли подій немає, острівець показує статуси. Дотик розгортає панель, проведення вниз відкриває шторку, утримання відкриває ці налаштування.")
-            if (s.always) {
+        Section("Коли немає подій") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Idle.entries.forEach { x ->
+                    FilterChip(s.idle == x, { set { it.copy(idle = x) } }, { Text(x.title) })
+                }
+            }
+            when (s.idle) {
+                Idle.NOTES -> Hint(
+                    "Одне сповіщення показується саме, кілька показуються числом. Дотик розгортає, " +
+                        "гортання вбік перемикає, проведення вниз відкриває шторку. Без сповіщень острівець схований."
+                )
+                Idle.STATUS -> Hint(
+                    "Дотик розгортає панель, проведення вниз відкриває шторку, " +
+                        "утримання відкриває ці налаштування."
+                )
+                Idle.NOTHING -> Hint("Острівець з'являється лише для подій.")
+            }
+            if (s.idle == Idle.STATUS) {
                 StatusPicker("Зліва від камери", Status.forCompact, s.left) { x ->
                     set { it.copy(left = Status.toggle(it.left, x), right = it.right - x) }
                 }

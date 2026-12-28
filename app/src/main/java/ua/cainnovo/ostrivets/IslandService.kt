@@ -197,7 +197,7 @@ class IslandService : AccessibilityService() {
         val w = StatusWatcher(this)
         statuses = w
         scope.launch {
-            Prefs.flow.map { if (it.always) (it.left + it.right + it.panel).toSet() else emptySet() }
+            Prefs.flow.map { if (it.idle == Idle.STATUS) (it.left + it.right + it.panel).toSet() else emptySet() }
                 .distinctUntilChanged().collect { w.watch(it) }
         }
         scope.launch {

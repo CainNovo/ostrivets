@@ -66,13 +66,17 @@ class Geometry(
             is MusicEvent -> if (e.durationMs > 0) 94f + 34 * text else 64f + 20 * text
             is TimerEvent -> if (e.actions.isEmpty()) 18f + 20 * text else 62f
             is ChargingEvent -> 34f + 18 * text
-            is NoteEvent -> {
-                val perLine = ((width - 92) / (6.8f * text)).coerceAtLeast(10f)
-                val lines = e.text.split('\n')
-                    .sumOf { ceil(it.length / perLine).toInt().coerceAtLeast(1) }.coerceIn(1, NOTE_LINES)
-                20f + (22 + lines * 18) * text
-            }
+            is NoteEvent -> 20f + noteText(e, width, text)
+            // Рядок кнопок є завжди: у ньому щонайменше «Очистити».
+            is NotesEvent -> noteText(e.current, width, text) + 58f + if (e.notes.size > 1) 14f else 4f
         }
+    }
+
+    private fun noteText(e: NoteEvent, width: Float, text: Float): Float {
+        val perLine = ((width - 92) / (6.8f * text)).coerceAtLeast(10f)
+        val lines = e.text.split('\n')
+            .sumOf { ceil(it.length / perLine).toInt().coerceAtLeast(1) }.coerceIn(1, NOTE_LINES)
+        return maxOf(36f, (22 + lines * 18) * text)
     }
 
     companion object {

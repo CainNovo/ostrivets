@@ -61,6 +61,12 @@ object Hub {
     private var timer: TimerEvent? = null
     private var timerDismissed: String? = null
     private var transient: Event? = null
+    private var notes: List<NoteEvent> = emptyList()
+    private var notesDismissed = false
+
+    /** Поки сповіщення гортають, музика чи таймер їх не витісняють. */
+    private var notesOpen = false
+    private var viewed: String? = null
 
     private val endTransient = Runnable { transient = null; refresh() }
     private val endTimer = Runnable { timer = null; refresh() }
@@ -116,6 +122,22 @@ object Hub {
         if (timer?.key == key) setTimer(null)
     }
 
+    /** Усе, що можна змахнути зі шторки, найновіше спочатку. [arrived]: з'явилося нове. */
+    fun setNotes(list: List<NoteEvent>, arrived: Boolean) {
+        notes = list
+        if (arrived) notesDismissed = false
+        refresh()
+    }
+
+    fun viewNote(key: String) {
+        if (!notesOpen || viewed == key) return
+        viewed = key
+        refresh()
+    }
+
+    private fun shownNotes(s: Settings) =
+        if (s.notes) notes.filter { it.pkg !in s.blocked } else emptyList()
+
     /** Показує подію на кілька секунд. Коли острівець схований або розгорнутий, подію пропускаємо. */
     fun showTransient(e: Event) {
         probe?.invoke()
@@ -146,8 +168,17 @@ object Hub {
     }
 
     fun expand() {
-        if (_ui.value.event == null) return
+        val e = _ui.value.event ?: return
         handler.removeCallbacks(endTransient)
+        val key = (e as? NoteEvent)?.key ?: (e as? NotesEvent)?.notes?.firstOrNull()?.key
+        if (key != null && shownNotes(Prefs.now).any { it.key == key }) {
+            // Від одного сповіщення можна гортати до інших.
+            transient = null
+            notesOpen = true
+            viewed = key
+            _ui.value = Ui(NotesEvent(shownNotes(Prefs.now), key), expanded = true)
+            return
+        }
         _ui.value = _ui.value.copy(expanded = true)
     }
 
@@ -155,6 +186,7 @@ object Hub {
         if (!_ui.value.expanded) return
         _ui.value = _ui.value.copy(expanded = false)
         transient = null
+        notesOpen = false
         refresh()
     }
 
@@ -164,6 +196,7 @@ object Hub {
             null, StatusEvent -> return
             is MusicEvent -> musicDismissed = true
             is TimerEvent -> timerDismissed = e.key
+            is NotesEvent -> notesDismissed = true
             is ChargingEvent, is NoteEvent -> {
                 handler.removeCallbacks(endTransient)
                 transient = null
@@ -176,14 +209,25 @@ object Hub {
         val s = Prefs.now
         val lasting = timer?.takeIf { s.timer && it.key != timerDismissed }
             ?: music?.takeIf { s.music && musicShown && !musicDismissed }
+        val list = shownNotes(s)
+        val idle = when (s.idle) {
+            Idle.STATUS -> StatusEvent
+            Idle.NOTES -> if (list.isEmpty() || notesDismissed) null else NotesEvent(list, viewed)
+            Idle.NOTHING -> null
+        }
         if (_env.value.hiddenBecause(s) != null) {
+            notesOpen = false
             handler.removeCallbacks(endTransient)
             transient = null
-            _pending.value = lasting != null || s.always
+            _pending.value = (lasting ?: idle) != null
             _ui.value = Ui()
             return
         }
-        val event = transient ?: lasting ?: StatusEvent.takeIf { s.always }
+        if (list.isEmpty()) notesOpen = false
+        val event = transient
+            ?: (if (notesOpen) NotesEvent(list, viewed) else null)
+            ?: lasting
+            ?: idle
         _pending.value = event != null
         val old = _ui.value
         _ui.value = Ui(event, old.expanded && event != null && event.id == old.event?.id)

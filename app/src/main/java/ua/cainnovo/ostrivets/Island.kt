@@ -126,7 +126,8 @@ fun Island(camera: Camera) {
                     },
                     onSwipeUp = { Hub.swipeUp() },
                     onSwipeDown = {
-                        if (Hub.ui.value.event == StatusEvent) {
+                        val now = Hub.ui.value
+                        if (now.event == StatusEvent || now.event is NotesEvent && !now.expanded) {
                             Hub.collapse()
                             Hub.openShade?.invoke()
                         }
@@ -138,7 +139,7 @@ fun Island(camera: Camera) {
                 Waves(wave, event.playing && p < 1f, Modifier.matchParentSize().alpha((1 - p * 2).coerceAtLeast(0f)))
             }
             if (event != null) {
-                val stays = event !is MusicEvent && event !is NoteEvent
+                val stays = event !is MusicEvent && event !is NoteEvent && event !is NotesEvent
                 val alpha = if (stays) 1f else (1 - p * 2.5f).coerceAtLeast(0f)
                 // Вміст одразу має кінцеву ширину, щоб текст не перестрибував, поки острівець росте.
                 Box(
@@ -151,6 +152,15 @@ fun Island(camera: Camera) {
                 if (event is MusicEvent && !ui.expanded) {
                     PlayZone(Modifier.align(Alignment.TopEnd), minOf((pillW - cameraDp) / 2, 48.dp), strip)
                 }
+            }
+            if (shown is NotesEvent && p > 0.001f) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .wrapContentSize(Alignment.TopCenter, unbounded = true)
+                        .size(full.width.dp, strip)
+                        .alpha(((p - 0.4f) / 0.6f).coerceIn(0f, 1f))
+                ) { NotesHeader(shown) }
             }
             if (shown != null && p > 0.001f) {
                 Box(
@@ -224,6 +234,7 @@ private fun rememberOpenApp(): () -> Unit {
 
 @Composable
 private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int) {
+    if (e is NotesEvent && e.notes.size == 1) return Compact(e.current, camera, s, padding, lines)
     Row(Modifier.fillMaxSize().padding(horizontal = padding), verticalAlignment = Alignment.CenterVertically) {
         Half(Alignment.Start) {
             when (e) {
@@ -236,6 +247,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int) 
                     Icon(R.drawable.ic_bolt, ChargeColor, 18.dp)
                     if (e.remainingMs > 0) Lines(Format.duration(e.remainingMs), Muted, lines)
                 }
+                is NotesEvent -> Icon(R.drawable.ic_bell, Color.White, 18.dp, "Сповіщення")
                 is TimerEvent -> Icon(R.drawable.ic_timer, if (e.paused) Muted else TimerColor, 18.dp)
                 is NoteEvent -> {
                     AppIcon(e.icon, 20.dp)
@@ -252,6 +264,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int) 
                     PlayIcon(e.playing, 20.dp)
                 }
                 is ChargingEvent -> Label("${e.percent}%", ChargeColor)
+                is NotesEvent -> Label("${e.notes.size}", Color.White)
                 is TimerEvent -> Label(timerText(e), if (e.paused) Muted else TimerColor)
                 is NoteEvent -> {
                     val text = CompactSize.notePreview(e, s)

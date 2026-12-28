@@ -26,13 +26,28 @@ object Opener {
                 ?.let { send(c, it) }.orLaunch(c, e.pkg)
             is TimerEvent -> e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
             is ChargingEvent -> start(c, Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
-            is NoteEvent -> {
-                e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
-                if (e.autoCancel) NotifService.dismiss(e.key)
+            is NoteEvent -> openNote(c, e)
+            is NotesEvent -> {
+                if (e.notes.size > 1 && !Hub.ui.value.expanded) {
+                    Hub.openShade?.invoke()
+                    return
+                }
+                openNote(c, e.current)
             }
         }
         if (Hub.ui.value.expanded) Hub.collapse()
         else if (e is NoteEvent || e is ChargingEvent) Hub.swipeUp()
+    }
+
+    private fun openNote(c: Context, e: NoteEvent) {
+        e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
+        if (e.autoCancel) NotifService.dismiss(e.key)
+    }
+
+    /** Кнопка сповіщення. Відповідь поки що пишеться в самому застосунку. */
+    fun act(c: Context, e: NoteEvent, a: NoteAction) {
+        if (a.reply) openNote(c, e) else send(c, a.intent)
+        if (a.reply || a.intent.isActivity) Hub.collapse()
     }
 
     private fun Boolean?.orLaunch(c: Context, pkg: String) {
