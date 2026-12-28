@@ -20,6 +20,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.window.OnBackInvokedDispatcher
 import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
@@ -73,7 +74,7 @@ class IslandService : AccessibilityService() {
         }
         Hub.probe = ::probe
         Hub.openShade = { performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }
-        scope?.let { watchScreen(it); watchCharging(it); watchStatuses(it); watchWidgets(it) }
+        scope?.let { watchScreen(it); watchCharging(it); watchStatuses(it); watchWidgets(it); watchReply(it) }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -141,7 +142,8 @@ class IslandService : AccessibilityService() {
         val r = object : FrameLayout(this) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                 if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                    Hub.collapse()
+                    // Дотики до клавіатури теж приходять сюди, тож під час відповіді їх пропускаємо.
+                    if (Hub.reply.value == null) Hub.collapse()
                     return true
                 }
                 return super.dispatchTouchEvent(ev)
@@ -166,6 +168,9 @@ class IslandService : AccessibilityService() {
         )
         root = r
         owner = o
+        r.findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
+            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+        ) { if (Hub.reply.value != null) Hub.endReply() else Hub.collapse() }
 
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = s
@@ -192,6 +197,19 @@ class IslandService : AccessibilityService() {
                     r.rootSurfaceControl?.setTouchableRegion(Region(bounds))
                 }
             }
+        }
+    }
+
+    /** Клавіатура дістається острівцю, лише поки пишуть відповідь. */
+    private fun watchReply(scope: CoroutineScope) = scope.launch {
+        Hub.reply.map { it != null }.distinctUntilChanged().collect { writing ->
+            val r = root ?: return@collect
+            val p = r.layoutParams as? WindowManager.LayoutParams ?: return@collect
+            val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            val flags = if (writing) p.flags and flag.inv() else p.flags or flag
+            if (flags == p.flags) return@collect
+            p.flags = flags
+            wm.updateViewLayout(r, p)
         }
     }
 

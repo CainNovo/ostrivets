@@ -1,6 +1,7 @@
 package ua.cainnovo.ostrivets
 
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.graphics.Bitmap
 import android.os.Bundle
 
@@ -47,6 +48,9 @@ data class TimerEvent(
     val endAt: Long?,
     val text: String?,
     val paused: Boolean,
+    /** Скільки лишалося, коли острівець уперше побачив таймер, для кільця. */
+    val totalMs: Long = 0,
+    val pausedMs: Long? = null,
     val actions: List<TimerAction>,
     val open: PendingIntent?,
 ) : Event {
@@ -69,12 +73,18 @@ data class NoteEvent(
     val autoCancel: Boolean,
     val time: Long = 0,
     val actions: List<NoteAction> = emptyList(),
+    /** Фото співрозмовника або картинка сповіщення. */
+    val photo: Bitmap? = null,
+    /** Головний колір значка застосунку. */
+    val color: Int = 0xFF378ADD.toInt(),
 ) : Event {
     override val id get() = "note:$key"
 }
 
-/** [reply]: дія просить ввести текст, поки що відкриває застосунок. */
-data class NoteAction(val title: String, val intent: PendingIntent, val reply: Boolean)
+/** [inputs]: не порожні, якщо дія просить ввести текст. */
+class NoteAction(val title: String, val intent: PendingIntent, val inputs: List<RemoteInput>) {
+    val reply get() = inputs.any { it.allowFreeFormInput }
+}
 
 /** Сповіщення зі шторки, найновіші спочатку. [viewed]: ключ того, що зараз гортають. */
 data class NotesEvent(val notes: List<NoteEvent>, val viewed: String?) : Event {

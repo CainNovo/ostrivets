@@ -137,6 +137,26 @@ class FormatTest {
         }
     }
 
+    @Test fun alertMinutes() {
+        fun at(since: String) = Alert.parse("Повітряна тривога", since, "Червоний рівень\nракети", "Запоріжжя")
+        assertEquals(68, at("Триває з 12:16").minutes(13 * 60 + 24))
+        assertEquals(60, at("Триває з учора 23:30").minutes(30))
+        assertEquals(60, at("Триває з 23:30").minutes(30))
+        assertNull(at("Триває з 17.12 23:10").minutes(30))
+        assertNull(at("Триває зараз").minutes(30))
+        assertEquals("Червоний рівень · ракети", at("Триває з 12:16").threat)
+    }
+
+    @Test fun badge() {
+        val m = Measure { t, sp -> t.length * sp * 0.55f }
+        fun g(badge: Boolean) =
+            Geometry(Settings(widthDp = 100), Camera(540, 53, 60), 3f, 1f, 1080, StatusData(), m, badge)
+        val note = NoteEvent("k", "p", "Юрій Тимошенко", "Так", null, null, false)
+        assertEquals(false, g(true).badgeLeft(note))
+        // Праворуч вільно, тож трикутник не розширює острівець.
+        assertEquals(g(false).pill(note).width, g(true).pill(note).width, 0.01f)
+    }
+
     @Test fun position() {
         val m = MusicEvent("p", "t", "a", null, true, durationMs = 10_000, positionMs = 2_000, positionTime = 100)
         assertEquals(5_000L, m.positionAt(3_100))

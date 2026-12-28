@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -75,6 +76,9 @@ fun Waves(color: Color, playing: Boolean, modifier: Modifier) {
         layer(lerp(color, Color.White, 0.45f), 2.1f, 0.5f, 1.6f, 4f)
     }
 }
+
+/** Те саме для значків застосунків. */
+fun mainColor(b: Bitmap): Int? = waveColor(b)?.toArgb()
 
 /** Найпомітніший колір обкладинки або null, якщо вона майже без кольору. */
 private fun waveColor(art: Bitmap): Color? = runCatching {

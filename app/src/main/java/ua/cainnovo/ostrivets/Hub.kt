@@ -68,6 +68,13 @@ object Hub {
     private var notesOpen = false
     private var viewed: String? = null
 
+    /** Сповіщення, на яке зараз пишуть відповідь. */
+    private val _reply = MutableStateFlow<String?>(null)
+    val reply: StateFlow<String?> = _reply
+
+    /** Недописані відповіді: живуть, доки сповіщення є в шторці. */
+    val drafts = mutableMapOf<String, String>()
+
     private val endTransient = Runnable { transient = null; refresh() }
     private val endTimer = Runnable { timer = null; refresh() }
     private val hidePausedMusic: Runnable = object : Runnable {
@@ -125,8 +132,17 @@ object Hub {
     /** Усе, що можна змахнути зі шторки, найновіше спочатку. [arrived]: з'явилося нове. */
     fun setNotes(list: List<NoteEvent>, arrived: Boolean) {
         notes = list
+        drafts.keys.retainAll(list.map { it.key }.toSet())
         if (arrived) notesDismissed = false
         refresh()
+    }
+
+    fun startReply(key: String) {
+        if (_ui.value.expanded && notesOpen) _reply.value = key
+    }
+
+    fun endReply() {
+        _reply.value = null
     }
 
     fun viewNote(key: String) {
@@ -222,6 +238,7 @@ object Hub {
         }
         if (_env.value.hiddenBecause(s) != null) {
             notesOpen = false
+            _reply.value = null
             handler.removeCallbacks(endTransient)
             transient = null
             _pending.value = (lasting ?: idle) != null
@@ -235,6 +252,7 @@ object Hub {
             ?: idle
         _pending.value = event != null
         val old = _ui.value
+        if (!notesOpen || list.none { it.key == _reply.value }) _reply.value = null
         _ui.value = Ui(event, old.expanded && event != null && event.id == old.event?.id)
     }
 }

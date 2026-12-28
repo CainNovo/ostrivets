@@ -13,7 +13,20 @@ data class Alert(
     val title: String = "Немає свіжих даних",
     val details: String = "",
     val place: String = "",
+    /** Рівень або вид загрози. */
+    val threat: String = "",
+    private val sinceText: String = "",
 ) {
+    /** Скільки хвилин триває поточний стан; [now]: хвилини від півночі. */
+    fun minutes(now: Int): Int? {
+        val (h, m) = since?.split(':')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 } ?: return null
+        // Давніше за вчора: дата в тексті, тривалість не рахуємо.
+        if (Regex("""\d{1,2}\.\d{2}""").containsMatchIn(sinceText)) return null
+        val earlier = "учора" in sinceText || "yesterday" in sinceText
+        val passed = now - (h * 60 + m)
+        return if (earlier || passed < 0) passed + 24 * 60 else passed
+    }
+
     val active get() = state == AlertState.RED || state == AlertState.YELLOW
 
     companion object {
@@ -47,6 +60,8 @@ data class Alert(
                 details = listOf(since.trim(), second.replace("\n", " · ").trim())
                     .filter { it.isNotEmpty() }.joinToString("\n"),
                 place = place,
+                threat = if (state == AlertState.CLEAR) "" else second.replace("\n", " · ").trim(),
+                sinceText = since,
             )
         }
     }

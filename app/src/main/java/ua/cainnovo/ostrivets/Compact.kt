@@ -33,8 +33,16 @@ class CompactSize(
 
     fun halves(e: Event): Pair<Float, Float> {
         val (left, right) = content(e)
-        return if (badge && e !is AmbientEvent) left + BADGE + GAP to right else left to right
+        val extra = BADGE + GAP
+        return when {
+            !badge || e is AmbientEvent -> left to right
+            left <= right -> left + extra to right
+            else -> left to right + extra
+        }
     }
+
+    /** Трикутник стає туди, де вільніше, щоб половини були рівніші. */
+    fun badgeLeft(e: Event): Boolean = content(e).let { (left, right) -> left <= right }
 
     private fun content(e: Event): Pair<Float, Float> = when (e) {
         is AmbientEvent -> {

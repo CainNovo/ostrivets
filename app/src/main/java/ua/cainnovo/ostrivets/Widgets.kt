@@ -254,7 +254,7 @@ object Widgets {
         val old = alert
         // Під час оновлення віджет ненадовго пише «Оновлення…» замість часу: лишаємо попередній.
         alert = if (next.since == null && old?.state == next.state && since.trimEnd().endsWith("…")) {
-            next.copy(since = old.since, details = old.details)
+            old.copy(place = next.place)
         } else {
             next
         }
@@ -278,7 +278,10 @@ object Widgets {
             icon = icon?.let { x ->
                 Bitmap.createBitmap(x.width, x.height, Bitmap.Config.ARGB_8888).also { x.draw(Canvas(it)) }
             },
-            details = texts.filter { it !== main }.map { it.text.toString().trim() }.distinct().take(4),
+            // Стан погоди віджет не пише, а лише озвучує в описі значка.
+            details = (listOfNotNull(icon?.contentDescription?.toString()) +
+                texts.filter { it !== main }.map { it.text.toString() })
+                .map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(3),
         )
     }
 

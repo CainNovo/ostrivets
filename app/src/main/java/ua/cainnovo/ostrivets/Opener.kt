@@ -2,13 +2,15 @@ package ua.cainnovo.ostrivets
 
 import android.app.ActivityOptions
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 
 /** Відкриває застосунок, з якого прийшла подія. */
 object Opener {
-    fun send(c: Context, intent: PendingIntent): Boolean = runCatching {
+    fun send(c: Context, intent: PendingIntent, fill: Intent? = null): Boolean = runCatching {
         @Suppress("DEPRECATION")
         val mode = if (Build.VERSION.SDK_INT >= 36) {
             ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
@@ -16,7 +18,7 @@ object Opener {
             ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
         }
         val options = ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(mode)
-        intent.send(c, 0, null, null, null, null, options.toBundle())
+        intent.send(c, 0, fill, null, null, null, options.toBundle())
     }.isSuccess
 
     fun open(c: Context, e: Event) {
@@ -50,10 +52,28 @@ object Opener {
         if (e.autoCancel) NotifService.dismiss(e.key)
     }
 
-    /** Кнопка сповіщення. Відповідь поки що пишеться в самому застосунку. */
+    /** Кнопка сповіщення. */
     fun act(c: Context, e: NoteEvent, a: NoteAction) {
-        if (a.reply) openNote(c, e) else send(c, a.intent)
-        if (a.reply || a.intent.isActivity) Hub.collapse()
+        if (a.reply) return Hub.startReply(e.key)
+        send(c, a.intent)
+        if (a.intent.isActivity) Hub.collapse()
+    }
+
+    /** Надсилає відповідь так само, як це робить шторка. */
+    fun reply(c: Context, e: NoteEvent, a: NoteAction, text: String): Boolean {
+        val inputs = a.inputs.toTypedArray()
+        val results = Bundle().apply {
+            a.inputs.filter { it.allowFreeFormInput }.forEach { putCharSequence(it.resultKey, text) }
+        }
+        val fill = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        RemoteInput.addResultsToIntent(inputs, fill, results)
+        RemoteInput.setResultsSource(fill, RemoteInput.SOURCE_FREE_FORM_INPUT)
+        val sent = send(c, a.intent, fill)
+        if (sent) {
+            Hub.drafts.remove(e.key)
+            Hub.endReply()
+        }
+        return sent
     }
 
     private fun Boolean?.orLaunch(c: Context, pkg: String) {

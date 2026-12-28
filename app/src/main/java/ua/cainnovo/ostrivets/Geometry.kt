@@ -31,6 +31,7 @@ class Geometry(
 
     /** Скільки рядків тексту вміщується в компактний острівець. */
     val lines get() = compact.lines
+    fun badgeLeft(e: Event) = compact.badgeLeft(e)
 
     fun hidden(): Box4 {
         val d = camera.diameter / density
@@ -61,16 +62,17 @@ class Geometry(
         val text = fontScale.coerceAtLeast(1f)
         return when (e) {
             is AmbientEvent -> {
-                val parts = listOfNotNull(e.data.weather, e.data.alert).size
-                16f + parts * AMBIENT_ROW * text
+                val weather = if (e.data.weather == null) 0 else AMBIENT_ROW
+                val alert = if (e.data.alert == null) 0 else if (e.data.alarm) ALARM_ROW else CALM_ROW
+                16f + (weather + alert) * text
             }
             StatusEvent -> {
                 val n = rows.coerceAtLeast(1)
                 20f + n * PANEL_ROW + (n - 1) * PANEL_ROW_GAP
             }
             is MusicEvent -> if (e.durationMs > 0) 94f + 34 * text else 64f + 20 * text
-            is TimerEvent -> if (e.actions.isEmpty()) 18f + 20 * text else 62f
-            is ChargingEvent -> 34f + 18 * text
+            is TimerEvent -> if (e.actions.isEmpty()) 96f else 142f
+            is ChargingEvent -> 20f + 66 * text
             is NoteEvent -> 20f + noteText(e, width, text)
             // Рядок кнопок є завжди: у ньому щонайменше «Очистити».
             is NotesEvent -> noteText(e.current, width, text) + 58f + if (e.notes.size > 1) 14f else 4f
@@ -81,12 +83,14 @@ class Geometry(
         val perLine = ((width - 92) / (6.8f * text)).coerceAtLeast(10f)
         val lines = e.text.split('\n')
             .sumOf { ceil(it.length / perLine).toInt().coerceAtLeast(1) }.coerceIn(1, NOTE_LINES)
-        return maxOf(36f, (22 + lines * 18) * text)
+        return maxOf(54f, (22 + lines * 18) * text)
     }
 
     companion object {
         const val NOTE_LINES = 4
-        const val AMBIENT_ROW = 58
+        const val AMBIENT_ROW = 62
+        const val ALARM_ROW = 84
+        const val CALM_ROW = 64
 
         /** Відступ вмісту від краю острівця і проміжок навколо камери. */
         const val EDGE = 9f

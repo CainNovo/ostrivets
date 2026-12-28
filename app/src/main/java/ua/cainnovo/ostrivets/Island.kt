@@ -135,13 +135,12 @@ fun Island(camera: Camera) {
                     },
                 ),
         ) {
-            if (shown is MusicEvent && p > 0.001f) Cover(shown.art, Modifier.matchParentSize().alpha(p))
+            if (shown != null && p > 0.001f) Backdrop(shown, wave, Modifier.matchParentSize().alpha(p))
             if (event is MusicEvent) {
                 Waves(wave, event.playing && p < 1f, Modifier.matchParentSize().alpha((1 - p * 2).coerceAtLeast(0f)))
             }
             if (event != null) {
-                val stays = event !is MusicEvent && event !is NoteEvent && event !is NotesEvent &&
-                    event !is AmbientEvent
+                val stays = event == StatusEvent
                 val alpha = if (stays) 1f else (1 - p * 2.5f).coerceAtLeast(0f)
                 // Вміст одразу має кінцеву ширину, щоб текст не перестрибував, поки острівець росте.
                 Box(
@@ -150,7 +149,7 @@ fun Island(camera: Camera) {
                         .wrapContentSize(Alignment.TopCenter, unbounded = true)
                         .size(lerp(target.width.dp, full.width.dp, p), strip)
                         .alpha(alpha)
-                ) { Compact(event, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), geometry.lines, around.alert) }
+                ) { Compact(event, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), geometry.lines, around.alert, geometry.badgeLeft(event)) }
                 if (event is MusicEvent && !ui.expanded) {
                     PlayZone(Modifier.align(Alignment.TopEnd), minOf((pillW - cameraDp) / 2, 48.dp), strip)
                 }
@@ -179,7 +178,7 @@ fun Island(camera: Camera) {
 
 /** Затемнена обкладинка: фон розгорнутої музики. */
 @Composable
-private fun Cover(art: Bitmap?, modifier: Modifier) {
+fun Cover(art: Bitmap?, modifier: Modifier) {
     if (art == null) return
     Box(modifier) {
         Image(
@@ -235,11 +234,12 @@ private fun rememberOpenApp(): () -> Unit {
 }
 
 @Composable
-private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, alert: Alert?) {
-    if (e is NotesEvent && e.notes.size == 1) return Compact(e.current, camera, s, padding, lines, alert)
+private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, alert: Alert?, badgeLeft: Boolean) {
+    if (e is NotesEvent && e.notes.size == 1) return Compact(e.current, camera, s, padding, lines, alert, badgeLeft)
+    val badge = alert?.takeIf { it.active && e !is AmbientEvent }
     Row(Modifier.fillMaxSize().padding(horizontal = padding), verticalAlignment = Alignment.CenterVertically) {
         Half(Alignment.Start) {
-            if (alert?.active == true && e !is AmbientEvent) AlertSign(alert.state, CompactSize.BADGE.dp)
+            if (badge != null && badgeLeft) AlertSign(badge.state, CompactSize.BADGE.dp)
             when (e) {
                 is AmbientEvent -> e.data.weather?.let { w ->
                     WeatherIcon(w, 20.dp)
@@ -264,6 +264,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
         }
         Spacer(Modifier.width(camera + Geometry.CAMERA_GAP.dp))
         Half(Alignment.End) {
+            if (badge != null && !badgeLeft) AlertSign(badge.state, CompactSize.BADGE.dp)
             when (e) {
                 is AmbientEvent -> e.data.alert?.let { a ->
                     a.since?.let { Label(it, Color.White, 12.sp) }
@@ -323,9 +324,10 @@ private fun PlayZone(modifier: Modifier, width: Dp, height: Dp) {
 
 // ---------- Спільні елементи ----------
 
+/** Скільки лишилося, оновлюється щосекунди. null, якщо відомий лише текст. */
 @Composable
-fun timerText(e: TimerEvent): String {
-    val end = e.endAt ?: return e.text.orEmpty()
+fun timerLeft(e: TimerEvent): Long? {
+    val end = e.endAt ?: return e.pausedMs
     var left by remember(end) { mutableLongStateOf(end - System.currentTimeMillis()) }
     LaunchedEffect(end) {
         while (left > 0) {
@@ -333,8 +335,12 @@ fun timerText(e: TimerEvent): String {
             left = end - System.currentTimeMillis()
         }
     }
-    return Format.countdown(left)
+    return left
 }
+
+@Composable
+fun timerText(e: TimerEvent): String =
+    timerLeft(e)?.let { Format.countdown(it) } ?: e.text.orEmpty()
 
 @Composable
 fun Label(text: String, color: Color, size: TextUnit = 13.sp, modifier: Modifier = Modifier) = Text(

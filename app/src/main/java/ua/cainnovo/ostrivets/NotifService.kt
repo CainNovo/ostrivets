@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.graphics.Bitmap
+import android.os.Parcelable
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -12,6 +13,7 @@ import androidx.core.graphics.drawable.toBitmap
 class NotifService : NotificationListenerService() {
     private var media: MediaWatcher? = null
     private val icons = mutableMapOf<String, Bitmap?>()
+    private val colors = mutableMapOf<String, Int>()
 
     private class Entry(val note: NoteEvent, val group: String, val summary: Boolean)
 
@@ -96,13 +98,23 @@ class NotifService : NotificationListenerService() {
         )
     }
 
+    private fun photo(n: Notification): Bitmap? = runCatching {
+        val person = n.extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java)
+            ?.let { Notification.MessagingStyle.Message.getMessagesFromBundleArray(it) }
+            ?.lastOrNull()?.senderPerson?.icon
+        (n.getLargeIcon() ?: person)?.loadDrawable(this)?.toBitmap(144, 144)
+    }.getOrNull()
+
+    private fun color(pkg: String, icon: Bitmap?): Int = colors.getOrPut(pkg) {
+        icon?.let { mainColor(it) } ?: 0xFF378ADD.toInt()
+    }
+
     private fun actions(n: Notification) = n.actions.orEmpty()
         .filter { it.actionIntent != null && !it.title.isNullOrBlank() && !it.isContextual }
         .take(3)
         .map { a ->
             NoteAction(
-                a.title.toString(), a.actionIntent,
-                a.remoteInputs.orEmpty().any { it.allowFreeFormInput },
+                a.title.toString(), a.actionIntent, a.remoteInputs.orEmpty().toList(),
             )
         }
 
@@ -150,6 +162,8 @@ class NotifService : NotificationListenerService() {
             autoCancel = n.flags and Notification.FLAG_AUTO_CANCEL != 0,
             time = sbn.postTime,
             actions = actions(n),
+            photo = photo(n),
+            color = color(sbn.packageName, icon(sbn)),
         )
     }
 
@@ -230,6 +244,8 @@ class NotifService : NotificationListenerService() {
                 endAt = endAt,
                 text = liveClock,
                 paused = pausedMs != null,
+                totalMs = watch.total(endAt?.minus(now) ?: pausedMs ?: 0),
+                pausedMs = pausedMs,
                 actions = n.actions.orEmpty()
                     .filter { it.actionIntent != null && !it.title.isNullOrBlank() }
                     .take(2)
@@ -248,6 +264,7 @@ class NotifService : NotificationListenerService() {
             private set
         var views = ""
         private var lastAt = 0L
+        private var longest = 0L
         private var firstClock: String? = null
         private var isLive = false
 
@@ -256,6 +273,11 @@ class NotifService : NotificationListenerService() {
             if (count > 0) lastGap = t - lastAt
             lastAt = t
             count++
+        }
+
+        fun total(left: Long): Long {
+            longest = maxOf(longest, left)
+            return longest
         }
 
         fun live(clock: String?): String? {
