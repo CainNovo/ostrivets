@@ -3,7 +3,6 @@ package ua.cainnovo.ostrivets
 import android.graphics.Bitmap
 import android.view.HapticFeedbackConstants
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,7 +10,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +33,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,8 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 val Muted = Color(0xFFB3B3B3)
 val MusicColor = Color(0xFFF0997B)
@@ -114,15 +109,12 @@ fun Island(camera: Camera) {
     val strip = s.heightDp.dp
     val stripPx = with(density) { strip.toPx() }
     val cameraDp = (camera.diameter / density.density).dp
-    // Острівець трохи тягнеться за пальцем, коли його гортають убік.
-    val scope = rememberCoroutineScope()
-    val nudge = remember { Animatable(0f) }
 
     Box(Modifier.fillMaxSize()) {
         Bubble(ui.second.takeIf { !ui.expanded && event != null }, geometry.bubble(target))
         Box(
             Modifier
-                .offset(center - w / 2 + nudge.value.dp, pillTop.coerceAtLeast(0.dp))
+                .offset(center - w / 2, pillTop.coerceAtLeast(0.dp))
                 .size(w, h)
                 .clip(RoundedCornerShape(minOf(h / 2, 30.dp)))
                 .background(Color.Black)
@@ -131,34 +123,19 @@ fun Island(camera: Camera) {
                         val now = Hub.ui.value
                         when {
                             !now.expanded -> Hub.expand()
-                            now.event == StatusEvent || now.event == QuickEvent || now.event is AmbientEvent ||
-                                y <= stripPx -> Hub.collapse()
+                            now.event == StatusEvent || now.event is AmbientEvent || y <= stripPx -> Hub.collapse()
                             else -> now.event?.let { Opener.open(context, it) }
                         }
                     },
                     onSwipeUp = { Hub.swipeUp() },
-                    onSwipeDown = { Hub.openQuick() },
-                )
-                .pointerInput(Unit) {
-                    var total = 0f
-                    fun back() = scope.launch { nudge.animateTo(0f, spring(dampingRatio = 0.6f)) }
-                    detectHorizontalDragGestures(
-                        onDragStart = { total = 0f },
-                        onDragCancel = { back() },
-                        onDragEnd = {
-                            if (abs(total) > 28.dp.toPx() && Prefs.now.swipeApps && !Hub.ui.value.expanded) {
-                                Apps.switchToPrevious(context)
-                            }
-                            back()
-                        },
-                    ) { change, dx ->
-                        if (Prefs.now.swipeApps && !Hub.ui.value.expanded) {
-                            change.consume()
-                            total += dx
-                            scope.launch { nudge.snapTo((total.toDp().value * 0.35f).coerceIn(-18f, 18f)) }
+                    onSwipeDown = {
+                        val now = Hub.ui.value
+                        if (now.event == StatusEvent || now.event is AmbientEvent || now.event is NotesEvent && !now.expanded) {
+                            Hub.collapse()
+                            Hub.openShade?.invoke()
                         }
-                    }
-                },
+                    },
+                ),
         ) {
             if (shown != null && p > 0.001f) Backdrop(shown, wave, Modifier.matchParentSize().alpha(p))
             if (event is MusicEvent) {
@@ -314,7 +291,6 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
         Half(Alignment.Start) {
             if (badge != null && badgeLeft) AlertSign(badge.state, CompactSize.BADGE.dp)
             when (e) {
-                QuickEvent -> Unit
                 is AmbientEvent -> e.data.weather?.let { w ->
                     WeatherIcon(w, 20.dp)
                     Label(w.temp ?: "—", Color.White)
@@ -350,7 +326,6 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
         Half(Alignment.End) {
             if (badge != null && !badgeLeft) AlertSign(badge.state, CompactSize.BADGE.dp)
             when (e) {
-                QuickEvent -> Unit
                 is AmbientEvent -> e.data.alert?.let { a ->
                     a.since?.let { Label(it, Color.White, 12.sp) }
                     AlertSign(a.state, 20.dp)

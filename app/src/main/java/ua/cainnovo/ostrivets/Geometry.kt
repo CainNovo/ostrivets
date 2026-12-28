@@ -68,7 +68,6 @@ class Geometry(
     private fun bodyHeight(e: Event, rows: Int, width: Float): Float {
         val text = fontScale.coerceAtLeast(1f)
         return when (e) {
-            QuickEvent -> 60f + if (s.actions.isEmpty()) 0f else 60f
             is AmbientEvent -> {
                 val weather = if (e.data.weather == null) 0 else AMBIENT_ROW
                 val alert = if (e.data.alert == null) 0 else if (e.data.alarm) ALARM_ROW else CALM_ROW

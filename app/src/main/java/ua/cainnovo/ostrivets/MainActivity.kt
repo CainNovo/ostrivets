@@ -208,7 +208,6 @@ private fun Context.go(action: String, uri: Uri? = null, extras: Intent.() -> Un
         .onFailure { runCatching { startActivity(Intent(SystemSettings.ACTION_SETTINGS)) } }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("BatteryLife")
 @Composable
 private fun MainScreen(
@@ -283,7 +282,7 @@ private fun MainScreen(
             if (s.notes) {
                 Toggle("Показувати текст у компактному", s.compactText) { v -> set { it.copy(compactText = v) } }
             }
-            OutlinedButton(openApps, Modifier.fillMaxWidth()) { Text("Застосунки: сповіщення й правила") }
+            if (s.notes) OutlinedButton(openApps, Modifier.fillMaxWidth()) { Text("Вибрати застосунки") }
             Toggle("Ховати на повному екрані", s.hideFullscreen) { v -> set { it.copy(hideFullscreen = v) } }
         }
 
@@ -296,10 +295,10 @@ private fun MainScreen(
             when (s.idle) {
                 Idle.NOTES -> Hint(
                     "Одне сповіщення показується саме, кілька показуються числом. Дотик розгортає, " +
-                        "гортання вбік у розгорнутому перемикає. Без сповіщень видно погоду й тривогу, якщо їх під'єднано."
+                        "гортання вбік перемикає, проведення вниз відкриває шторку. Без сповіщень видно погоду й тривогу, якщо їх під'єднано."
                 )
                 Idle.STATUS -> Hint(
-                    "Дотик розгортає панель, " +
+                    "Дотик розгортає панель, проведення вниз відкриває шторку, " +
                         "утримання відкриває ці налаштування."
                 )
                 Idle.NOTHING -> Hint("Острівець з'являється лише для подій.")
@@ -319,18 +318,6 @@ private fun MainScreen(
                     set { it.copy(panel = if (x in it.panel) it.panel - x else it.panel + x) }
                 }
                 Hint("У панелі видно лише те, що зараз увімкнено, і без того, що вже є біля камери.")
-            }
-        }
-
-        Section("Жести й швидкі дії") {
-            Toggle("Гортати до попереднього застосунку", s.swipeApps) { v -> set { it.copy(swipeApps = v) } }
-            Hint("Проведення вниз по острівцю відкриває панель із гучністю та цими кнопками:")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickAction.entries.forEach { a ->
-                    FilterChip(a in s.actions, {
-                        set { it.copy(actions = if (a in it.actions) it.actions - a else it.actions + a) }
-                    }, { Text(a.title) })
-                }
             }
         }
 
@@ -527,12 +514,7 @@ private fun AppsScreen(back: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
         TextButton(back) { Text("‹ Назад") }
-        Text("Застосунки", style = MaterialTheme.typography.titleLarge)
-        Hint(
-            "Перемикач праворуч: чи показувати сповіщення застосунку. Рядок під назвою: як поводиться острівець, " +
-                "поки застосунок відкрито, дотик змінює. «Лише важливе»: дзвінки, навігація й таймер. " +
-                "Тривогу й вхідний дзвінок видно завжди."
-        )
+        Text("Чиї сповіщення показувати", style = MaterialTheme.typography.titleLarge)
         Hint(
             "Щоб сповіщення не дублювалося, натисни «Вікно» біля застосунку й вимкни там вигляд " +
                 "«Спливне». Звук і шторку залиш увімкненими."
@@ -550,21 +532,7 @@ private fun AppsScreen(back: () -> Unit) {
                 ) {
                     a.icon?.let { Image(remember(it) { it }, null, Modifier.size(32.dp)) }
                     Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(a.name)
-                        val rule = s.rules[a.pkg] ?: Rule.NORMAL
-                        Text(
-                            "Острівець: ${rule.title}",
-                            Modifier.clickable {
-                                val next = Rule.entries[(rule.ordinal + 1) % Rule.entries.size]
-                                Prefs.update(c) {
-                                    it.copy(rules = if (next == Rule.NORMAL) it.rules - a.pkg else it.rules + (a.pkg to next))
-                                }
-                            }.padding(vertical = 4.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                    Text(a.name, Modifier.weight(1f))
                     TextButton({
                         c.go(SystemSettings.ACTION_APP_NOTIFICATION_SETTINGS) {
                             putExtra(SystemSettings.EXTRA_APP_PACKAGE, a.pkg)

@@ -85,7 +85,6 @@ fun CardContent(e: Event, rows: List<List<Status>>, status: StatusData, wave: Co
         when (e) {
             is AmbientEvent -> AmbientCard(e.data)
             StatusEvent -> StatusPanel(rows, status)
-            QuickEvent -> QuickCard()
             is LiveEvent -> LiveCard(e)
             is ChargingEvent -> ChargingCard(e)
             is TimerEvent -> TimerCard(e)

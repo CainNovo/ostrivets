@@ -53,14 +53,7 @@ class IslandService : AccessibilityService() {
     /** Коли під'єднали зарядку, якщо її ще не показано. */
     private var pluggedAt: Long? = null
 
-    /** Беремо лише назву вікна, що відкрилося. Текст події не читаємо. */
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString() ?: return
-        val cls = event.className?.toString() ?: return
-        Apps.onWindow(this, pkg, cls)
-    }
-
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
     override fun onServiceConnected() {
@@ -81,7 +74,6 @@ class IslandService : AccessibilityService() {
         }
         Hub.probe = ::probe
         Hub.openShade = { performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }
-        Hub.perform = { performGlobalAction(it) }
         scope?.let { watchScreen(it); watchCharging(it); watchStatuses(it); watchWidgets(it); watchReply(it) }
     }
 
@@ -357,7 +349,6 @@ class IslandService : AccessibilityService() {
     private fun tearDown() {
         Hub.probe = null
         Hub.openShade = null
-        Hub.perform = null
         statuses?.stop()
         statuses = null
         Hub.setEnv { Env() }

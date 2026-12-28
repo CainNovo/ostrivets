@@ -38,7 +38,6 @@ fun Backdrop(e: Event, wave: Color, modifier: Modifier) {
             AlertState.YELLOW -> Danger(Color(0xFFB07800), modifier)
             else -> Sky(modifier)
         }
-        QuickEvent -> Glow(Color(0xFF6A6A6A), modifier)
         StatusEvent -> Unit
     }
 }
