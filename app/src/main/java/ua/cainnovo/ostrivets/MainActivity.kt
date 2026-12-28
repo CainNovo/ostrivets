@@ -21,6 +21,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -199,6 +202,23 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
             Toggle("Ховати на повному екрані", s.hideFullscreen) { v -> set { it.copy(hideFullscreen = v) } }
         }
 
+        Section("Постійний острівець") {
+            Toggle("Показувати завжди", s.always) { v -> set { it.copy(always = v) } }
+            Hint("Коли подій немає, острівець показує статуси. Дотики тоді проходять крізь нього до шторки.")
+            if (s.always) {
+                StatusPicker("Зліва від камери", s.left) { x ->
+                    set { it.copy(left = Status.toggle(it.left, x), right = it.right - x) }
+                }
+                StatusPicker("Справа від камери", s.right) { x ->
+                    set { it.copy(right = Status.toggle(it.right, x), left = it.left - x) }
+                }
+                Hint(
+                    "З кожного боку до двох статусів. Швидкість, час і будильник займають обидва місця. " +
+                        "Зайві значки Samsung по краях вимикаються в Good Lock → QuickStar."
+                )
+            }
+        }
+
         Section("Розмір і положення") {
             Size("Ширина", s.widthDp, 120..260) { v -> set { it.copy(widthDp = v) } }
             Size("Висота", s.heightDp, 24..44) { v -> set { it.copy(heightDp = v) } }
@@ -304,6 +324,19 @@ private fun SampleBlockedDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StatusPicker(title: String, chosen: List<Status>, onToggle: (Status) -> Unit) {
+    Column {
+        Text(title)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Status.entries.forEach { x ->
+                FilterChip(x in chosen, { onToggle(x) }, { Text(x.title) })
+            }
+        }
+    }
+}
+
 private data class AppRow(val pkg: String, val name: String, val icon: ImageBitmap?)
 
 @Composable
@@ -311,6 +344,7 @@ private fun AppsScreen(back: () -> Unit) {
     val c = LocalContext.current
     val s by Prefs.flow.collectAsState()
     val apps by produceState<List<AppRow>?>(null) {
+        val recent = Hub.recentNotes.toMap()
         value = withContext(Dispatchers.IO) {
             val pm = c.packageManager
             pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
@@ -323,12 +357,19 @@ private fun AppsScreen(back: () -> Unit) {
                         runCatching { pm.getApplicationIcon(a).toBitmap(96, 96).asImageBitmap() }.getOrNull(),
                     )
                 }
-                .sortedBy { it.name.lowercase() }
+                // Застосунки з нещодавніми сповіщеннями йдуть першими.
+                .sortedWith(
+                    compareByDescending<AppRow> { recent[it.pkg] ?: 0L }.thenBy { it.name.lowercase() }
+                )
         }
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
         TextButton(back) { Text("‹ Назад") }
         Text("Чиї сповіщення показувати", style = MaterialTheme.typography.titleLarge)
+        Hint(
+            "Щоб сповіщення не дублювалося, натисни «Вікно» біля застосунку й вимкни там вигляд " +
+                "«Спливне». Звук і шторку залиш увімкненими."
+        )
         val list = apps
         if (list == null) Hint("Завантажую список…")
         else LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
@@ -343,6 +384,11 @@ private fun AppsScreen(back: () -> Unit) {
                     a.icon?.let { Image(remember(it) { it }, null, Modifier.size(32.dp)) }
                     Spacer(Modifier.width(12.dp))
                     Text(a.name, Modifier.weight(1f))
+                    TextButton({
+                        c.go(SystemSettings.ACTION_APP_NOTIFICATION_SETTINGS) {
+                            putExtra(SystemSettings.EXTRA_APP_PACKAGE, a.pkg)
+                        }
+                    }) { Text("Вікно") }
                     Switch(on, { toggleApp(c, a.pkg, it) })
                 }
             }

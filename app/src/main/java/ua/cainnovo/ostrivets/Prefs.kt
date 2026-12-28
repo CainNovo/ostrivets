@@ -11,6 +11,10 @@ data class Settings(
     val timer: Boolean = true,
     val notes: Boolean = true,
     val hideFullscreen: Boolean = true,
+    /** Показувати статуси, коли немає подій. */
+    val always: Boolean = false,
+    val left: List<Status> = listOf(Status.SOUND, Status.WIFI),
+    val right: List<Status> = listOf(Status.MOBILE, Status.BATTERY),
     /** Застосунки, чиї сповіщення не показувати. */
     val blocked: Set<String> = emptySet(),
     val widthDp: Int = 174,
@@ -38,6 +42,9 @@ object Prefs {
             timer = p.getBoolean("timer", d.timer),
             notes = p.getBoolean("notes", d.notes),
             hideFullscreen = p.getBoolean("hideFullscreen", d.hideFullscreen),
+            always = p.getBoolean("always", d.always),
+            left = p.getString("left", null)?.let(Status::parse) ?: d.left,
+            right = p.getString("right", null)?.let(Status::parse) ?: d.right,
             blocked = p.getStringSet("blocked", emptySet())!!.toSet(),
             widthDp = p.getInt("width", d.widthDp),
             heightDp = p.getInt("height", d.heightDp),
@@ -56,6 +63,9 @@ object Prefs {
             putBoolean("timer", s.timer)
             putBoolean("notes", s.notes)
             putBoolean("hideFullscreen", s.hideFullscreen)
+            putBoolean("always", s.always)
+            putString("left", Status.save(s.left))
+            putString("right", Status.save(s.right))
             putStringSet("blocked", s.blocked)
             putInt("width", s.widthDp)
             putInt("height", s.heightDp)

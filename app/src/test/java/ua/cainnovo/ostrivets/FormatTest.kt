@@ -26,6 +26,23 @@ class FormatTest {
         assertNull(Format.exactClock(null))
     }
 
+    @Test fun speed() {
+        assertEquals("0 КБ/с", Format.speed(200))
+        assertEquals("512 КБ/с", Format.speed(512 * 1024))
+        assertEquals("1,2 МБ/с", Format.speed(1_300_000))
+        assertEquals("25 МБ/с", Format.speed(25L * 1024 * 1024))
+    }
+
+    @Test fun statusToggle() {
+        val two = listOf(Status.SOUND, Status.WIFI)
+        assertEquals(listOf(Status.WIFI, Status.BATTERY), Status.toggle(two, Status.BATTERY))
+        assertEquals(listOf(Status.TIME), Status.toggle(two, Status.TIME))
+        assertEquals(listOf(Status.WIFI), Status.toggle(listOf(Status.TIME), Status.WIFI))
+        assertEquals(listOf(Status.WIFI), Status.toggle(two, Status.SOUND))
+        assertEquals(two, Status.parse(Status.save(two)))
+        assertEquals(emptyList<Status>(), Status.parse(""))
+    }
+
     @Test fun duration() {
         assertEquals("38 хв", Format.duration(38 * 60_000L))
         assertEquals("1 год 38 хв", Format.duration(98 * 60_000L))

@@ -8,6 +8,11 @@ sealed interface Event {
     val id: String
 }
 
+/** Постійний острівець зі статусами: коли показувати більше нічого. */
+data object StatusEvent : Event {
+    override val id get() = "status"
+}
+
 data class MusicEvent(
     val pkg: String,
     val title: String,

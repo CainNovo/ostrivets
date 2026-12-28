@@ -49,6 +49,9 @@ object Hub {
     /** Дані останнього таймера кожного годинника (пакет -> опис), лише в пам'яті. */
     val timerDiagnostics = MutableStateFlow<Map<String, String>>(emptyMap())
 
+    /** Коли застосунок востаннє надсилав сповіщення, лише в пам'яті: для порядку в списку. */
+    val recentNotes = mutableMapOf<String, Long>()
+
     private var music: MusicEvent? = null
     private var musicShown = false
     private var musicDismissed = false
@@ -138,7 +141,7 @@ object Hub {
     }
 
     fun expand() {
-        if (_ui.value.event == null) return
+        if (_ui.value.event == null || _ui.value.event == StatusEvent) return
         handler.removeCallbacks(endTransient)
         _ui.value = _ui.value.copy(expanded = true)
     }
@@ -153,7 +156,7 @@ object Hub {
     fun swipeUp() {
         if (_ui.value.expanded) return collapse()
         when (val e = _ui.value.event) {
-            null -> return
+            null, StatusEvent -> return
             is MusicEvent -> musicDismissed = true
             is TimerEvent -> timerDismissed = e.key
             is ChargingEvent, is NoteEvent -> {
@@ -171,11 +174,11 @@ object Hub {
         if (_env.value.hiddenBecause(s) != null) {
             handler.removeCallbacks(endTransient)
             transient = null
-            _pending.value = lasting != null
+            _pending.value = lasting != null || s.always
             _ui.value = Ui()
             return
         }
-        val event = transient ?: lasting
+        val event = transient ?: lasting ?: StatusEvent.takeIf { s.always }
         _pending.value = event != null
         val old = _ui.value
         _ui.value = Ui(event, old.expanded && event != null && event.id == old.event?.id)

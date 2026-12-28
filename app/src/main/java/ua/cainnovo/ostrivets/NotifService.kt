@@ -23,6 +23,7 @@ class NotifService : NotificationListenerService() {
         seen.clear()
         active.forEach {
             seen += it.key
+            remember(it)
             if (it.packageName in CLOCKS) handleClock(it)
         }
     }
@@ -46,6 +47,7 @@ class NotifService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {
         val first = seen.add(sbn.key)
+        remember(sbn)
         if (sbn.packageName in CLOCKS && handleClock(sbn)) return
         if (shouldShow(sbn, rankingMap, first)) Hub.showTransient(toNote(sbn))
     }
@@ -55,6 +57,12 @@ class NotifService : NotificationListenerService() {
         watches -= sbn.key
         Hub.removeTimer(sbn.key)
         Hub.removeNote(sbn.key)
+    }
+
+    private fun remember(sbn: StatusBarNotification) {
+        if (sbn.isOngoing) return
+        Hub.recentNotes[sbn.packageName] =
+            maxOf(sbn.postTime, Hub.recentNotes[sbn.packageName] ?: 0L)
     }
 
     private fun shouldShow(sbn: StatusBarNotification, map: RankingMap, first: Boolean): Boolean {

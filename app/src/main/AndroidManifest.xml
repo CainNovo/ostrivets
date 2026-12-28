@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Дозволу INTERNET немає навмисно: дані не можуть залишити телефон. -->
+    <!-- Лише стан мережі для значка Wi-Fi. Доступу до інтернету не дає. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <queries>

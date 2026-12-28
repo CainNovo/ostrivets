@@ -20,6 +20,14 @@ object Format {
         return if (h > 0) "$h:${m.toString().padStart(2, '0')}:$sec" else "$m:$sec"
     }
 
+    /** Швидкість мережі: 512 КБ/с, 1,2 МБ/с. */
+    fun speed(bytes: Long): String {
+        val kb = bytes / 1024
+        if (kb < 1000) return "$kb КБ/с"
+        val tenths = bytes * 10 / (1024 * 1024)
+        return if (tenths >= 100) "${tenths / 10} МБ/с" else "${tenths / 10},${tenths % 10} МБ/с"
+    }
+
     /** Тривалість словами: 98 хв -> «1 год 38 хв». */
     fun duration(ms: Long): String {
         val min = ((ms + 59_999) / 60_000).coerceAtLeast(1)

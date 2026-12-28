@@ -47,6 +47,7 @@ class IslandService : AccessibilityService() {
     private var owner: OverlayOwner? = null
     private var root: FrameLayout? = null
     private var receiver: BroadcastReceiver? = null
+    private var statuses: StatusWatcher? = null
 
     /** Коли під'єднали зарядку, якщо її ще не показано. */
     private var pluggedAt: Long? = null
@@ -70,7 +71,7 @@ class IslandService : AccessibilityService() {
             )
         }
         Hub.probe = ::probe
-        scope?.let { watchScreen(it); watchCharging(it) }
+        scope?.let { watchScreen(it); watchCharging(it); watchStatuses(it) }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -174,11 +175,36 @@ class IslandService : AccessibilityService() {
                     r.visibility = View.GONE
                 } else {
                     r.visibility = View.VISIBLE
+                    setTouchable(r, ui.event != StatusEvent)
                     // Вікно ширше за острівець, але дотики ловить лише сам острівець.
                     val b = islandBounds(ui, settings, camera, density, resources.displayMetrics.widthPixels)
                     r.rootSurfaceControl?.setTouchableRegion(Region(b))
                 }
             }
+        }
+    }
+
+    /** Поки видно лише статуси, дотики йдуть крізь острівець до шторки. */
+    private fun setTouchable(r: View, on: Boolean) {
+        val p = r.layoutParams as WindowManager.LayoutParams
+        val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val flags = if (on) p.flags and flag.inv() else p.flags or flag
+        if (flags == p.flags) return
+        p.flags = flags
+        wm.updateViewLayout(r, p)
+    }
+
+    private fun watchStatuses(scope: CoroutineScope) {
+        val w = StatusWatcher(this)
+        statuses = w
+        scope.launch {
+            Prefs.flow.map { if (it.always) (it.left + it.right).toSet() else emptySet() }
+                .distinctUntilChanged().collect { w.watch(it) }
+        }
+        scope.launch {
+            combine(Hub.ui, Prefs.flow) { ui, s ->
+                ui.event == StatusEvent && Status.SPEED in s.left + s.right
+            }.distinctUntilChanged().collectLatest { if (it) w.measureSpeed() }
         }
     }
 
@@ -275,6 +301,8 @@ class IslandService : AccessibilityService() {
 
     private fun tearDown() {
         Hub.probe = null
+        statuses?.stop()
+        statuses = null
         Hub.setEnv { Env() }
         scope?.cancel()
         scope = null

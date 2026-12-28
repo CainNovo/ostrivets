@@ -70,6 +70,7 @@ private const val EXPANDED_MAX_DP = 380
 private const val EXPANDED_MARGIN_DP = 20
 
 private fun expandedHeightDp(e: Event) = when (e) {
+    StatusEvent -> 0
     is MusicEvent -> 168
     is ChargingEvent -> 122
     is TimerEvent -> if (e.actions.isEmpty()) 104 else 148
@@ -172,7 +173,7 @@ fun Island(camera: Camera) {
                             .padding(start = 18.dp, end = 18.dp, top = (s.heightDp + 6).dp, bottom = 12.dp)
                     ) { Expanded(event) }
                 } else {
-                    Compact(event, cameraDp.dp)
+                    Compact(event, cameraDp.dp, s)
                 }
             }
         }
@@ -182,10 +183,11 @@ fun Island(camera: Camera) {
 // ---------- Компактний вигляд ----------
 
 @Composable
-private fun Compact(e: Event, camera: Dp) {
+private fun Compact(e: Event, camera: Dp, s: Settings) {
     Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             when (e) {
+                StatusEvent -> StatusSide(s.left)
                 is MusicEvent -> Art(e.art, 20.dp, 5.dp)
                 is ChargingEvent -> Icon(R.drawable.ic_bolt, ChargeColor, 18.dp)
                 is TimerEvent -> Icon(R.drawable.ic_timer, if (e.paused) Muted else TimerColor, 18.dp)
@@ -195,6 +197,7 @@ private fun Compact(e: Event, camera: Dp) {
         Spacer(Modifier.width(camera + 6.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             when (e) {
+                StatusEvent -> StatusSide(s.right)
                 is MusicEvent -> Bars(e.playing)
                 is ChargingEvent -> Label("${e.percent}%", ChargeColor)
                 is TimerEvent -> Label(timerText(e), if (e.paused) Muted else TimerColor)
@@ -240,6 +243,7 @@ private fun timerText(e: TimerEvent): String {
 
 @Composable
 private fun Expanded(e: Event) = when (e) {
+    StatusEvent -> Unit
     is MusicEvent -> ExpandedMusic(e)
     is ChargingEvent -> ExpandedCharging(e)
     is TimerEvent -> ExpandedTimer(e)
