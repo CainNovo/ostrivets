@@ -93,7 +93,7 @@ class FormatTest {
         listOf(short, long, note("Добре")).forEach { assertEquals(180f, it.left + it.width / 2, 0.01f) }
         // Довге повідомлення від короткого відправника не лишає ліву половину порожньою.
         assertEquals(note("слово ".repeat(5)).width, note("слово ".repeat(50)).width, 25f)
-        val timer = TimerEvent("t", "p", null, "4:32", false, emptyList(), null)
+        val timer = TimerEvent("t", "p", null, "4:32", false, actions = emptyList(), open = null)
         assertEquals(g.pill(timer).width, g.pill(timer.copy(text = "9:11")).width, 0.01f)
     }
 
