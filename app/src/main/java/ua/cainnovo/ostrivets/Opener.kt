@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS
+import android.provider.Settings.ACTION_BLUETOOTH_SETTINGS
+import android.provider.Settings.ACTION_SOUND_SETTINGS
 
 /** Відкриває застосунок, з якого прийшла подія. */
 object Opener {
@@ -28,6 +31,16 @@ object Opener {
                 ?.let { send(c, it) }.orLaunch(c, e.pkg)
             is TimerEvent -> e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
             is ChargingEvent -> start(c, Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
+            is BriefEvent -> start(
+                c,
+                Intent(
+                    when {
+                        e.kind == BriefKind.LOW_BATTERY -> Intent.ACTION_POWER_USAGE_SUMMARY
+                        e.wireless -> ACTION_BLUETOOTH_SETTINGS
+                        else -> ACTION_SOUND_SETTINGS
+                    }
+                ),
+            )
             is NoteEvent -> openNote(c, e)
             is LiveEvent -> e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
             is NotesEvent -> {
@@ -39,7 +52,12 @@ object Opener {
             }
         }
         if (Hub.ui.value.expanded) Hub.collapse()
-        else if (e is NoteEvent || e is ChargingEvent) Hub.swipeUp()
+        else if (e is NoteEvent || e is ChargingEvent || e is BriefEvent) Hub.swipeUp()
+    }
+
+    fun powerSaving(c: Context) {
+        start(c, Intent(ACTION_BATTERY_SAVER_SETTINGS))
+        Hub.collapse()
     }
 
     fun openWidget(c: Context, kind: WidgetKind) {

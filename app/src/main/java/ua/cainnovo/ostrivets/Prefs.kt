@@ -15,6 +15,11 @@ data class Settings(
     val notes: Boolean = true,
     /** Дзвінки, навігація, завантаження та інше, що триває. */
     val live: Boolean = true,
+    val headphones: Boolean = true,
+    val soundMode: Boolean = true,
+    val lowBattery: Boolean = true,
+    /** Легка вібрація на жести острівця. */
+    val haptics: Boolean = true,
     val hideFullscreen: Boolean = true,
     val idle: Idle = Idle.NOTES,
     val left: List<Status> = listOf(Status.SOUND, Status.WIFI),
@@ -52,6 +57,10 @@ object Prefs {
             timer = p.getBoolean("timer", d.timer),
             notes = p.getBoolean("notes", d.notes),
             live = p.getBoolean("live", d.live),
+            headphones = p.getBoolean("headphones", d.headphones),
+            soundMode = p.getBoolean("soundMode", d.soundMode),
+            lowBattery = p.getBoolean("lowBattery", d.lowBattery),
+            haptics = p.getBoolean("haptics", d.haptics),
             hideFullscreen = p.getBoolean("hideFullscreen", d.hideFullscreen),
             idle = Idle.entries.find { it.name == p.getString("idle", null) } ?: d.idle,
             left = p.getString("left", null)?.let(Status::parse) ?: d.left,
@@ -77,6 +86,10 @@ object Prefs {
             putBoolean("timer", s.timer)
             putBoolean("notes", s.notes)
             putBoolean("live", s.live)
+            putBoolean("headphones", s.headphones)
+            putBoolean("soundMode", s.soundMode)
+            putBoolean("lowBattery", s.lowBattery)
+            putBoolean("haptics", s.haptics)
             putBoolean("hideFullscreen", s.hideFullscreen)
             putString("idle", s.idle.name)
             putString("left", Status.save(s.left))

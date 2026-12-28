@@ -2,12 +2,18 @@ package ua.cainnovo.ostrivets
 
 import android.graphics.Bitmap
 import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -32,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -43,7 +50,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -66,6 +75,11 @@ val ChargeColor = Color(0xFF97C459)
 val TimerColor = Color(0xFFEF9F27)
 
 private const val MORPH_MS = 320
+
+/** Легка вібрація на жест, якщо її не вимкнено. */
+fun View.feel(kind: Int = HapticFeedbackConstants.CONTEXT_CLICK) {
+    if (Prefs.now.haptics) performHapticFeedback(kind)
+}
 
 @Composable
 fun Island(camera: Camera) {
@@ -109,6 +123,13 @@ fun Island(camera: Camera) {
     val strip = s.heightDp.dp
     val stripPx = with(density) { strip.toPx() }
     val cameraDp = (camera.diameter / density.density).dp
+    val view = LocalView.current
+    // Під пальцем острівець трохи стискається.
+    var pressed by remember { mutableStateOf(false) }
+    val press by animateFloatAsState(
+        if (!pressed) 1f else if (ui.expanded) 0.985f else 0.94f,
+        spring(dampingRatio = 0.5f, stiffness = 600f), label = "press",
+    )
 
     Box(Modifier.fillMaxSize()) {
         Bubble(ui.second.takeIf { !ui.expanded && event != null }, geometry.bubble(target))
@@ -116,18 +137,28 @@ fun Island(camera: Camera) {
             Modifier
                 .offset(center - w / 2, pillTop.coerceAtLeast(0.dp))
                 .size(w, h)
+                .graphicsLayer {
+                    scaleX = press
+                    scaleY = press
+                    transformOrigin = TransformOrigin(0.5f, 0.5f * (1 - p))
+                }
                 .clip(RoundedCornerShape(minOf(h / 2, 30.dp)))
                 .background(Color.Black)
                 .islandGestures(
+                    onPress = { pressed = it },
                     onTap = { y ->
                         val now = Hub.ui.value
+                        view.feel()
                         when {
                             !now.expanded -> Hub.expand()
                             now.event == StatusEvent || now.event is AmbientEvent || y <= stripPx -> Hub.collapse()
                             else -> now.event?.let { Opener.open(context, it) }
                         }
                     },
-                    onSwipeUp = { Hub.swipeUp() },
+                    onSwipeUp = {
+                        if (Hub.ui.value.expanded) view.feel()
+                        Hub.swipeUp()
+                    },
                     onSwipeDown = {
                         val now = Hub.ui.value
                         if (now.event == StatusEvent || now.event is AmbientEvent || now.event is NotesEvent && !now.expanded) {
@@ -141,17 +172,26 @@ fun Island(camera: Camera) {
             if (event is MusicEvent) {
                 Waves(wave, event.playing && p < 1f, Modifier.matchParentSize().alpha((1 - p * 2).coerceAtLeast(0f)))
             }
+            // Нова подія проступає, поки стара гасне. Оновлення тієї самої події не анімуються.
+            AnimatedContent(
+                event,
+                Modifier.align(Alignment.TopCenter).wrapContentSize(Alignment.TopCenter, unbounded = true),
+                transitionSpec = {
+                    (fadeIn(tween(200, 70)) + scaleIn(tween(260, 70), 0.9f)) togetherWith fadeOut(tween(110)) using null
+                },
+                contentAlignment = Alignment.TopCenter,
+                label = "content",
+                contentKey = { it?.id },
+            ) { e ->
+                if (e != null) {
+                    val alpha = if (e == StatusEvent) 1f else (1 - p * 2.5f).coerceAtLeast(0f)
+                    // Вміст одразу має кінцеву ширину, щоб текст не перестрибував, поки острівець росте.
+                    Box(Modifier.size(lerp(geometry.pill(e).width.dp, full.width.dp, p), strip).alpha(alpha)) {
+                        Compact(e, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), geometry.lines, around.alert, geometry.badgeLeft(e))
+                    }
+                }
+            }
             if (event != null) {
-                val stays = event == StatusEvent
-                val alpha = if (stays) 1f else (1 - p * 2.5f).coerceAtLeast(0f)
-                // Вміст одразу має кінцеву ширину, щоб текст не перестрибував, поки острівець росте.
-                Box(
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .wrapContentSize(Alignment.TopCenter, unbounded = true)
-                        .size(lerp(target.width.dp, full.width.dp, p), strip)
-                        .alpha(alpha)
-                ) { Compact(event, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), geometry.lines, around.alert, geometry.badgeLeft(event)) }
                 val button = event is MusicEvent || event is LiveEvent && event.kind == LiveKind.CALL && event.hangUp != null
                 if (button && !ui.expanded) {
                     PlayZone(Modifier.align(Alignment.TopEnd), minOf((pillW - cameraDp) / 2, 48.dp), strip)
@@ -222,7 +262,7 @@ private fun Bubble(e: Event?, at: Box4) {
                 detectTapGestures(
                     onLongPress = {
                         Hub.ui.value.second?.let {
-                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            view.feel(HapticFeedbackConstants.LONG_PRESS)
                             Opener.open(context, it)
                         }
                     },
@@ -246,12 +286,22 @@ private fun Bubble(e: Event?, at: Box4) {
 /** Утримання всюди відкриває застосунок. */
 @Composable
 private fun Modifier.islandGestures(
-    onTap: (y: Float) -> Unit, onSwipeUp: () -> Unit, onSwipeDown: () -> Unit = {},
+    onPress: (Boolean) -> Unit, onTap: (y: Float) -> Unit, onSwipeUp: () -> Unit, onSwipeDown: () -> Unit = {},
 ): Modifier {
     val openApp = rememberOpenApp()
     val tap by rememberUpdatedState(onTap)
     return this
-        .pointerInput(Unit) { detectTapGestures(onLongPress = { openApp() }, onTap = { tap(it.y) }) }
+        .pointerInput(Unit) { 
+            detectTapGestures(
+                onPress = {
+                    onPress(true)
+                    tryAwaitRelease()
+                    onPress(false)
+                },
+                onLongPress = { openApp() },
+                onTap = { tap(it.y) },
+            )
+        }
         .pointerInput(Unit) {
             var total = 0f
             var done = false
@@ -276,7 +326,7 @@ private fun rememberOpenApp(): () -> Unit {
     return remember(context, view) {
         {
             Hub.ui.value.event?.let {
-                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                view.feel(HapticFeedbackConstants.LONG_PRESS)
                 Opener.open(context, it)
             }
         }
@@ -299,6 +349,10 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                 is MusicEvent -> {
                     Art(e.art, 20.dp, 5.dp)
                     Lines(e.title, Color.White, lines)
+                }
+                is BriefEvent -> {
+                    Icon(e.icon, Color(e.color), 18.dp)
+                    e.name?.let { Lines(it, Color.White, lines) }
                 }
                 is ChargingEvent -> {
                     Icon(R.drawable.ic_bolt, ChargeColor, 18.dp)
@@ -335,6 +389,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                     if (e.artist.isNotBlank()) Lines(e.artist, Muted, lines, TextAlign.End)
                     PlayIcon(e.playing, 20.dp)
                 }
+                is BriefEvent -> Label(e.short, if (e.kind == BriefKind.LOW_BATTERY) Color(e.color) else Color.White)
                 is ChargingEvent -> Label("${e.percent}%", ChargeColor)
                 is LiveEvent -> when (e.kind) {
                     LiveKind.INCOMING -> Label("дзвонить", ChargeColor, 12.sp)

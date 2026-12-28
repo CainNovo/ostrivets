@@ -87,6 +87,7 @@ fun CardContent(e: Event, rows: List<List<Status>>, status: StatusData, wave: Co
             StatusEvent -> StatusPanel(rows, status)
             is LiveEvent -> LiveCard(e)
             is ChargingEvent -> ChargingCard(e)
+            is BriefEvent -> BriefCard(e)
             is TimerEvent -> TimerCard(e)
             is NoteEvent -> NoteCard(e)
             is MusicEvent, is NotesEvent -> Unit
@@ -230,6 +231,28 @@ private fun ChargingCard(e: ChargingEvent) = Row(
         )
     }
     Icon(R.drawable.ic_bolt, Color.White, 44.dp)
+}
+
+@Composable
+private fun BriefCard(e: BriefEvent) = Column {
+    val text = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    Row(Modifier.fillMaxWidth().height((58 * text).dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(e.icon, Color.White, 36.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Label(e.title, Color.White, 20.sp)
+            Label(e.detail, Soft, 13.sp)
+        }
+    }
+    if (e.kind == BriefKind.LOW_BATTERY) {
+        val context = LocalContext.current
+        Spacer(Modifier.height(6.dp))
+        Box(
+            Modifier.fillMaxWidth().height(40.dp).clip(CircleShape).background(Glass)
+                .clickable { Opener.powerSaving(context) },
+            contentAlignment = Alignment.Center,
+        ) { Label("Енергозбереження", Color.White, 14.sp) }
+    }
 }
 
 @Composable

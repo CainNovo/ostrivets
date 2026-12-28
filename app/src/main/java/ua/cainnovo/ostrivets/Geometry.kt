@@ -84,6 +84,7 @@ class Geometry(
                     if (call) 56f else if (e.actions.isEmpty()) 0f else 50f
             }
             is TimerEvent -> if (e.actions.isEmpty()) 96f else 142f
+            is BriefEvent -> 20f + 58 * text + if (e.kind == BriefKind.LOW_BATTERY) 50f else 0f
             is ChargingEvent -> 20f + 66 * text
             is NoteEvent -> 20f + noteText(e, width, text)
             // Рядок кнопок є завжди: у ньому щонайменше «Очистити».

@@ -43,6 +43,26 @@ class FormatTest {
         assertEquals(emptyList<Status>(), Status.parse(""))
     }
 
+    @Test fun lowBattery() {
+        val b = LowBattery()
+        // Запуск із низьким зарядом сам попередження не дає.
+        assertEquals(false, b.update(18, false))
+        assertEquals(true, b.update(10, false))
+        assertEquals(false, b.update(9, false))
+
+        val x = LowBattery()
+        assertEquals(false, x.update(21, false))
+        assertEquals(true, x.update(20, false))
+        assertEquals(false, x.update(21, false))
+        assertEquals(false, x.update(20, false))
+        // Коротке заряджання нижче порога не повторює попередження, повне скидає.
+        assertEquals(false, x.update(15, true))
+        assertEquals(false, x.update(15, false))
+        assertEquals(false, x.update(60, true))
+        assertEquals(true, x.update(20, false))
+        assertEquals(true, x.update(10, false))
+    }
+
     @Test fun panel() {
         val s = Settings(left = listOf(Status.TIME), right = listOf(Status.BATTERY))
         val some = StatusData(wifi = 3, nfc = true, sound = Sound.VIBRATE)

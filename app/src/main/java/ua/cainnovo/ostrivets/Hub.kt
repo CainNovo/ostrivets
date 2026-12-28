@@ -63,6 +63,17 @@ object Hub {
     private var timer: TimerEvent? = null
     private var timerDismissed: String? = null
     private var transient: Event? = null
+
+    /** Попередження про заряд, яке ще не вдалося показати. */
+    private val _lowBattery = MutableStateFlow(false)
+    val lowBattery: StateFlow<Boolean> = _lowBattery
+
+    fun setLowBattery(waiting: Boolean) {
+        if (_lowBattery.value == waiting) return
+        _lowBattery.value = waiting
+        refresh()
+    }
+
     private val live = linkedMapOf<String, LiveEvent>()
     private val liveDismissed = mutableSetOf<String>()
 
@@ -232,19 +243,21 @@ object Hub {
     private fun shownNotes(s: Settings) =
         if (s.notes) notes.filter { it.pkg !in s.blocked } else emptyList()
 
-    /** Показує подію на кілька секунд. Коли острівець схований або розгорнутий, подію пропускаємо. */
-    fun showTransient(e: Event) {
+    /** Показує подію на кілька секунд. Коли острівець схований або розгорнутий, подію пропускаємо й повертаємо false. */
+    fun showTransient(e: Event): Boolean {
         probe?.invoke()
-        if (_env.value.hiddenBecause(Prefs.now) != null) return
+        if (_env.value.hiddenBecause(Prefs.now) != null) return false
+        if (e is BriefEvent && _ui.value.expanded && _ui.value.event?.id != e.id) return false
         // Панель статусів поступається подіям, решта розгорнутого не переривається.
         if (_ui.value.event.let { it == StatusEvent || it is AmbientEvent }) {
             _ui.value = _ui.value.copy(expanded = false)
         }
-        if (_ui.value.expanded && _ui.value.event?.id != e.id) return
+        if (_ui.value.expanded && _ui.value.event?.id != e.id) return false
         transient = e
         handler.removeCallbacks(endTransient)
         if (!_ui.value.expanded) handler.postDelayed(endTransient, TRANSIENT_MS)
         refresh()
+        return true
     }
 
     /** Оновлює заряджання, якщо воно зараз на екрані. null означає, що зарядку від'єднано. */
@@ -293,7 +306,7 @@ object Hub {
             is MusicEvent, is TimerEvent -> dismiss(e)
             is LiveEvent -> if (e === transient) transient = null else dismiss(e)
             is NotesEvent -> notesDismissed = true
-            is ChargingEvent, is NoteEvent -> {
+            is ChargingEvent, is NoteEvent, is BriefEvent -> {
                 handler.removeCallbacks(endTransient)
                 transient = null
             }
@@ -318,7 +331,7 @@ object Hub {
             _reply.value = null
             handler.removeCallbacks(endTransient)
             transient = null
-            _pending.value = lasting.isNotEmpty() || idle != null
+            _pending.value = lasting.isNotEmpty() || idle != null || _lowBattery.value
             _ui.value = Ui()
             return
         }
@@ -332,7 +345,7 @@ object Hub {
         val event = order.firstOrNull() ?: idle
         // Кружечком стоїть лише те, що триває: дві короткі події поруч нічого не дають.
         val second = order.drop(1).firstOrNull { it in lasting }
-        _pending.value = event != null
+        _pending.value = event != null || _lowBattery.value
         val old = _ui.value
         if (!notesOpen || list.none { it.key == _reply.value }) _reply.value = null
         _ui.value = Ui(event, old.expanded && event != null && event.id == old.event?.id, second)

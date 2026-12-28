@@ -276,6 +276,9 @@ private fun MainScreen(
         Section("Що показувати") {
             Toggle("Музика", s.music) { v -> set { it.copy(music = v) } }
             Toggle("Заряджання", s.charging) { v -> set { it.copy(charging = v) } }
+            Toggle("Навушники", s.headphones) { v -> set { it.copy(headphones = v) } }
+            Toggle("Режим звуку", s.soundMode) { v -> set { it.copy(soundMode = v) } }
+            Toggle("Низький заряд", s.lowBattery) { v -> set { it.copy(lowBattery = v) } }
             Toggle("Таймер", s.timer) { v -> set { it.copy(timer = v) } }
             Toggle("Живі події", s.live) { v -> set { it.copy(live = v) } }
             Toggle("Сповіщення", s.notes) { v -> set { it.copy(notes = v) } }
@@ -284,6 +287,7 @@ private fun MainScreen(
             }
             if (s.notes) OutlinedButton(openApps, Modifier.fillMaxWidth()) { Text("Вибрати застосунки") }
             Toggle("Ховати на повному екрані", s.hideFullscreen) { v -> set { it.copy(hideFullscreen = v) } }
+            Toggle("Вібрація на дотик", s.haptics) { v -> set { it.copy(haptics = v) } }
         }
 
         Section("Коли немає подій") {

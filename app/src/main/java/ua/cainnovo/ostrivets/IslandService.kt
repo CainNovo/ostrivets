@@ -49,6 +49,7 @@ class IslandService : AccessibilityService() {
     private var root: FrameLayout? = null
     private var receiver: BroadcastReceiver? = null
     private var statuses: StatusWatcher? = null
+    private var briefs: BriefWatcher? = null
 
     /** Коли під'єднали зарядку, якщо її ще не показано. */
     private var pluggedAt: Long? = null
@@ -75,6 +76,7 @@ class IslandService : AccessibilityService() {
         Hub.probe = ::probe
         Hub.openShade = { performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }
         scope?.let { watchScreen(it); watchCharging(it); watchStatuses(it); watchWidgets(it); watchReply(it) }
+        briefs = scope?.let { BriefWatcher(this, it) }?.also { it.start() }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -143,7 +145,10 @@ class IslandService : AccessibilityService() {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                 if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
                     // Дотики до клавіатури теж приходять сюди, тож під час відповіді їх пропускаємо.
-                    if (Hub.reply.value == null) Hub.collapse()
+                    if (Hub.reply.value == null) {
+                        if (Hub.ui.value.expanded) feel()
+                        Hub.collapse()
+                    }
                     return true
                 }
                 return super.dispatchTouchEvent(ev)
@@ -351,6 +356,8 @@ class IslandService : AccessibilityService() {
         Hub.openShade = null
         statuses?.stop()
         statuses = null
+        briefs?.stop()
+        briefs = null
         Hub.setEnv { Env() }
         scope?.cancel()
         scope = null

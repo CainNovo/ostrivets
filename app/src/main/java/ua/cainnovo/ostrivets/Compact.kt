@@ -62,6 +62,7 @@ class CompactSize(
         StatusEvent -> side(s.left) to side(s.right)
         is MusicEvent -> ICON + GAP + block(e.title) to
             ICON + if (e.artist.isBlank()) 0f else GAP + block(e.artist)
+        is BriefEvent -> ICON + (e.name?.let { GAP + block(it) } ?: 0f) to m.width(e.short, 13f)
         is ChargingEvent -> ICON + (if (e.remainingMs > 0) GAP + block(Format.duration(e.remainingMs)) else 0f) to
             m.width("${e.percent}%", 13f)
         is TimerEvent -> ICON to maxOf(

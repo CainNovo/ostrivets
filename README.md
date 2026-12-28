@@ -29,6 +29,7 @@
 | `Waves.kt` | Хвилі музики |
 | `Widgets.kt`, `Ambient.kt` | Погода й тривога з чужих віджетів |
 | `Live.kt`, `LiveView.kt` | Живі події: дзвінки, навігація, прогрес |
+| `Brief.kt` | Короткі події: навушники, режим звуку, низький заряд |
 | `NotifService.kt` | Сповіщення й таймер |
 | `MediaWatcher.kt` | Музика |
 | `StatusWatcher.kt`, `StatusView.kt` | Статуси постійного острівця |

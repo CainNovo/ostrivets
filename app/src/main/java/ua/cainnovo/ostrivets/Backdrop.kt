@@ -32,6 +32,7 @@ fun Backdrop(e: Event, wave: Color, modifier: Modifier) {
         is NotesEvent -> if (e.notes.isNotEmpty()) Glow(Color(e.current.color), modifier)
         is LiveEvent -> Glow(Color(e.color), modifier)
         is TimerEvent -> Glow(Color(0xFFBA7517), modifier)
+        is BriefEvent -> Glow(lerp(Color(e.color), Color.Black, 0.25f), modifier)
         is ChargingEvent -> Liquid(e.percent, modifier)
         is AmbientEvent -> when (e.data.alert?.state) {
             AlertState.RED -> Danger(Color(0xFFB93030), modifier)
