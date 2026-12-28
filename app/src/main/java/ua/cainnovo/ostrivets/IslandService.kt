@@ -12,6 +12,7 @@ import android.graphics.Region
 import android.hardware.display.DisplayManager
 import android.os.BatteryManager
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
@@ -36,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Малює острівець поверх рядка стану. Вміст екрана не читає (canRetrieveWindowContent=false). */
@@ -45,6 +47,9 @@ class IslandService : AccessibilityService() {
     private var owner: OverlayOwner? = null
     private var root: FrameLayout? = null
     private var receiver: BroadcastReceiver? = null
+
+    /** Коли під'єднали зарядку, якщо її ще не показано. */
+    private var pluggedAt: Long? = null
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
@@ -65,7 +70,7 @@ class IslandService : AccessibilityService() {
             )
         }
         Hub.probe = ::probe
-        scope?.let { watchScreen(it) }
+        scope?.let { watchScreen(it); watchCharging(it) }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -197,7 +202,7 @@ class IslandService : AccessibilityService() {
                     Intent.ACTION_SCREEN_OFF -> Hub.setEnv { it.copy(screenOn = false, locked = true) }
                     Intent.ACTION_SCREEN_ON -> Hub.setEnv { it.copy(screenOn = true, locked = isLocked()) }
                     Intent.ACTION_USER_PRESENT -> Hub.setEnv { it.copy(locked = false) }
-                    Intent.ACTION_POWER_CONNECTED -> showCharging()
+                    Intent.ACTION_POWER_CONNECTED -> onPowerConnected()
                 }
             }
         }
@@ -216,19 +221,55 @@ class IslandService : AccessibilityService() {
         receiver = r
     }
 
-    private fun showCharging() {
+    /** Стан заряджання або null, якщо живлення не під'єднано. */
+    private fun readCharging(): ChargingEvent? {
+        // BatteryManager.isCharging не годиться: нижче 90% він стає true із запізненням до 15 хвилин.
+        val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
+        if (i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == 0) return null
+        val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, 0)
+        val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        return ChargingEvent(
+            level * 100 / scale,
+            getSystemService(BatteryManager::class.java).computeChargeTimeRemaining(),
+        )
+    }
+
+    private fun onPowerConnected() {
+        pluggedAt = SystemClock.elapsedRealtime()
         scope?.launch {
-            // Телефон визначає швидкість заряджання не одразу.
-            delay(1_500)
-            if (!Prefs.now.charging) return@launch
-            val bm = getSystemService(BatteryManager::class.java)
-            if (!bm.isCharging) return@launch
-            Hub.showTransient(
-                ChargingEvent(
-                    bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),
-                    bm.computeChargeTimeRemaining(),
-                )
-            )
+            delay(1_000)
+            probe()
+            // Заблоковано: подія дочекається розблокування в watchCharging.
+            if (!Hub.env.value.locked) showCharging()
+        }
+    }
+
+    private fun showCharging() {
+        pluggedAt = null
+        if (Prefs.now.charging) readCharging()?.let { Hub.showTransient(it) }
+    }
+
+    private fun watchCharging(scope: CoroutineScope) {
+        scope.launch {
+            Hub.env.map { it.running && !it.locked }.distinctUntilChanged().collectLatest { unlocked ->
+                val at = pluggedAt
+                if (!unlocked || at == null) return@collectLatest
+                if (SystemClock.elapsedRealtime() - at > UNLOCK_WINDOW_MS) {
+                    pluggedAt = null
+                    return@collectLatest
+                }
+                delay(700)
+                if (pluggedAt != null) showCharging()
+            }
+        }
+        scope.launch {
+            Hub.ui.map { it.expanded && it.event is ChargingEvent }.distinctUntilChanged()
+                .collectLatest { open ->
+                    while (open) {
+                        Hub.updateCharging(readCharging())
+                        delay(2_000)
+                    }
+                }
         }
     }
 
@@ -248,6 +289,7 @@ class IslandService : AccessibilityService() {
     private companion object {
         const val WINDOW_HEIGHT_DP = 240
         const val HIDE_ANIMATION_MS = 500L
+        const val UNLOCK_WINDOW_MS = 30_000L
     }
 }
 

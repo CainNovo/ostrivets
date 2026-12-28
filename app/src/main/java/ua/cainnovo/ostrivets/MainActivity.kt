@@ -232,10 +232,18 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
 
         Section("Перевірка таймера") {
             Hint(
-                if (timerInfo == null) "Запусти таймер у годиннику й повернися сюди."
-                else "Якщо таймер не з'являється в острівці, скопіюй ці дані й надішли в чат із Claude."
+                "Таймер Samsung не підтримується: він не передає час іншим застосункам. " +
+                    "Запускай таймер у «Годиннику» від Google, будильники можуть лишатися в Samsung."
             )
-            timerInfo?.let { info ->
+            Hint(
+                if (timerInfo.isEmpty()) "Тут з'являться дані, коли запустиш таймер."
+                else "Якщо таймер Google не з'являється в острівці, скопіюй дані й надішли в чат із Claude."
+            )
+            timerInfo.forEach { (pkg, info) ->
+                Text(
+                    if (pkg == "com.google.android.deskclock") "Google Годинник" else "Годинник Samsung",
+                    style = MaterialTheme.typography.titleSmall,
+                )
                 Text(info, style = MaterialTheme.typography.bodySmall)
                 OutlinedButton({
                     c.getSystemService(ClipboardManager::class.java)

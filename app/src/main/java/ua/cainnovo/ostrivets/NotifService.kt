@@ -118,21 +118,24 @@ class NotifService : NotificationListenerService() {
         val countDown = x.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN)
         val channel = n.channelId.orEmpty()
 
-        val isTimer = countDown ||
+        val metric = TimerMetric.read(x)
+        val isTimer = countDown || metric != null ||
             channel.contains("timer", ignoreCase = true) ||
             texts.any { it.contains("таймер", true) || it.contains("timer", true) }
-        if (!sbn.isOngoing || !isTimer || n.category == Notification.CATEGORY_ALARM) return false
+        if (!sbn.isOngoing || !isTimer) return false
+        if (n.category == Notification.CATEGORY_ALARM && !countDown && metric == null) return false
 
         val watch = watches.getOrPut(sbn.key) { TimerWatch() }
         watch.posted()
 
         val now = System.currentTimeMillis()
         val short = x.getCharSequence(SHORT_CRITICAL_TEXT)?.toString()
-        var endAt = n.`when`.takeIf { chronometer && countDown && it > now }
+        var endAt = metric?.endAt ?: n.`when`.takeIf { chronometer && countDown && it > now }
+        val pausedMs = metric?.pausedMs
         var clock = Format.exactClock(short) ?: texts.firstNotNullOfOrNull { Format.exactClock(it) }
 
         // Розмітку розбираємо, коли часу немає деінде, і на перших оновленнях для перевірки.
-        if (endAt == null && clock == null || watch.count <= 3) {
+        if (metric == null && (endAt == null && clock == null || watch.count <= 3)) {
             val scan = TimerViews.scan(this, n)
             watch.views = scan.report
             if (endAt == null && clock == null) {
@@ -141,19 +144,21 @@ class NotifService : NotificationListenerService() {
             }
         }
         // Текст показуємо, лише коли він справді змінюється: інакше цифри в острівці застигли б.
-        val liveClock = watch.live(clock)
+        val liveClock = pausedMs?.let { Format.countdown(it) } ?: watch.live(clock)
 
-        Hub.timerDiagnostics.value = buildString {
+        val report = buildString {
             appendLine("v${BuildConfig.VERSION_NAME} pkg=${sbn.packageName} channel=$channel")
             appendLine("updates=${watch.count} lastGapMs=${watch.lastGap}")
             appendLine("chronometer=$chronometer countDown=$countDown when-now=${n.`when` - now}")
             appendLine("shortCriticalText=$short")
             appendLine("texts=$texts")
             appendLine("actions=${n.actions?.map { it.title }}")
-            appendLine("found: endIn=${endAt?.minus(now)} clock=$clock live=${liveClock != null}")
+            appendLine("found: endIn=${endAt?.minus(now)} clock=$clock live=${liveClock != null} pausedMs=$pausedMs")
+            appendLine("metrics=${TimerMetric.describe(x)}")
             appendLine("extras=${x.keySet().sorted()}")
             append(watch.views)
         }
+        Hub.timerDiagnostics.value += sbn.packageName to report
 
         if (endAt == null && liveClock == null) {
             Hub.removeTimer(sbn.key)
@@ -165,6 +170,7 @@ class NotifService : NotificationListenerService() {
                 pkg = sbn.packageName,
                 endAt = endAt,
                 text = liveClock,
+                paused = pausedMs != null,
                 actions = n.actions.orEmpty()
                     .filter { it.actionIntent != null && !it.title.isNullOrBlank() }
                     .take(2)

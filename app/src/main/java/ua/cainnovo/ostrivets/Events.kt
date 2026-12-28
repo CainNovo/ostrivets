@@ -24,6 +24,7 @@ data class TimerEvent(
     /** Час завершення (System.currentTimeMillis) або null, якщо відомий лише текст. */
     val endAt: Long?,
     val text: String?,
+    val paused: Boolean,
     val actions: List<TimerAction>,
     val open: PendingIntent?,
 ) : Event {

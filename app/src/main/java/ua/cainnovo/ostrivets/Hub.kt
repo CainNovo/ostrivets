@@ -46,8 +46,8 @@ object Hub {
     /** Служба ставить сюди перевірку блокування й повного екрана. */
     var probe: (() -> Unit)? = null
 
-    /** Дані останнього сповіщення годинника, лише в пам'яті: для перевірки таймера. */
-    val timerDiagnostics = MutableStateFlow<String?>(null)
+    /** Дані останнього таймера кожного годинника (пакет -> опис), лише в пам'яті. */
+    val timerDiagnostics = MutableStateFlow<Map<String, String>>(emptyMap())
 
     private var music: MusicEvent? = null
     private var musicShown = false
@@ -118,6 +118,15 @@ object Hub {
         transient = e
         handler.removeCallbacks(endTransient)
         if (!_ui.value.expanded) handler.postDelayed(endTransient, TRANSIENT_MS)
+        refresh()
+    }
+
+    /** Оновлює заряджання, якщо воно зараз на екрані. null означає, що зарядку від'єднано. */
+    fun updateCharging(e: ChargingEvent?) {
+        if (transient !is ChargingEvent) return
+        handler.removeCallbacks(endTransient)
+        transient = e
+        if (e != null && !_ui.value.expanded) handler.postDelayed(endTransient, TRANSIENT_MS)
         refresh()
     }
 

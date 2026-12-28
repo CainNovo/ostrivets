@@ -188,7 +188,7 @@ private fun Compact(e: Event, camera: Dp) {
             when (e) {
                 is MusicEvent -> Art(e.art, 20.dp, 5.dp)
                 is ChargingEvent -> Icon(R.drawable.ic_bolt, ChargeColor, 18.dp)
-                is TimerEvent -> Icon(R.drawable.ic_timer, TimerColor, 18.dp)
+                is TimerEvent -> Icon(R.drawable.ic_timer, if (e.paused) Muted else TimerColor, 18.dp)
                 is NoteEvent -> AppIcon(e.icon, 20.dp)
             }
         }
@@ -197,7 +197,7 @@ private fun Compact(e: Event, camera: Dp) {
             when (e) {
                 is MusicEvent -> Bars(e.playing)
                 is ChargingEvent -> Label("${e.percent}%", ChargeColor)
-                is TimerEvent -> Label(timerText(e), TimerColor)
+                is TimerEvent -> Label(timerText(e), if (e.paused) Muted else TimerColor)
                 is NoteEvent -> Label(e.sender, Color.White)
             }
         }
@@ -300,9 +300,9 @@ private fun ExpandedCharging(e: ChargingEvent) {
 private fun ExpandedTimer(e: TimerEvent) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Label("Таймер", Color.White, 15.sp)
+            Label(if (e.paused) "Таймер на паузі" else "Таймер", Color.White, 15.sp)
             Spacer(Modifier.weight(1f))
-            Label(timerText(e), TimerColor, 32.sp)
+            Label(timerText(e), if (e.paused) Muted else TimerColor, 32.sp)
         }
         if (e.actions.isNotEmpty()) {
             val context = LocalContext.current
