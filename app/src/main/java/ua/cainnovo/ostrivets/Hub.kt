@@ -143,7 +143,9 @@ object Hub {
         probe?.invoke()
         if (_env.value.hiddenBecause(Prefs.now) != null) return
         // Панель статусів поступається подіям, решта розгорнутого не переривається.
-        if (_ui.value.event == StatusEvent) _ui.value = _ui.value.copy(expanded = false)
+        if (_ui.value.event.let { it == StatusEvent || it is AmbientEvent }) {
+            _ui.value = _ui.value.copy(expanded = false)
+        }
         if (_ui.value.expanded && _ui.value.event?.id != e.id) return
         transient = e
         handler.removeCallbacks(endTransient)
@@ -193,7 +195,7 @@ object Hub {
     fun swipeUp() {
         if (_ui.value.expanded) return collapse()
         when (val e = _ui.value.event) {
-            null, StatusEvent -> return
+            null, StatusEvent, is AmbientEvent -> return
             is MusicEvent -> musicDismissed = true
             is TimerEvent -> timerDismissed = e.key
             is NotesEvent -> notesDismissed = true
@@ -210,10 +212,13 @@ object Hub {
         val lasting = timer?.takeIf { s.timer && it.key != timerDismissed }
             ?: music?.takeIf { s.music && musicShown && !musicDismissed }
         val list = shownNotes(s)
+        val around = Widgets.state.value
+        val ambient = AmbientEvent(around).takeIf { around.connected }
         val idle = when (s.idle) {
             Idle.STATUS -> StatusEvent
-            Idle.NOTES -> if (list.isEmpty() || notesDismissed) null else NotesEvent(list, viewed)
-            Idle.NOTHING -> null
+            Idle.NOTES -> if (list.isEmpty() || notesDismissed) ambient else NotesEvent(list, viewed)
+            // Тривогу видно навіть тоді, коли решту вимкнено.
+            Idle.NOTHING -> ambient.takeIf { around.alarm }
         }
         if (_env.value.hiddenBecause(s) != null) {
             notesOpen = false

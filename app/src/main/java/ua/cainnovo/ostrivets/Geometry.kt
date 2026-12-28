@@ -24,9 +24,10 @@ class Geometry(
     screenPx: Int,
     status: StatusData,
     measure: Measure,
+    badge: Boolean = false,
 ) {
     private val screen = screenPx / density
-    private val compact = CompactSize(s, status, fontScale, measure)
+    private val compact = CompactSize(s, status, fontScale, measure, badge)
 
     /** Скільки рядків тексту вміщується в компактний острівець. */
     val lines get() = compact.lines
@@ -59,6 +60,10 @@ class Geometry(
     private fun bodyHeight(e: Event, rows: Int, width: Float): Float {
         val text = fontScale.coerceAtLeast(1f)
         return when (e) {
+            is AmbientEvent -> {
+                val parts = listOfNotNull(e.data.weather, e.data.alert).size
+                16f + parts * AMBIENT_ROW * text
+            }
             StatusEvent -> {
                 val n = rows.coerceAtLeast(1)
                 20f + n * PANEL_ROW + (n - 1) * PANEL_ROW_GAP
@@ -81,6 +86,7 @@ class Geometry(
 
     companion object {
         const val NOTE_LINES = 4
+        const val AMBIENT_ROW = 58
 
         /** Відступ вмісту від краю острівця і проміжок навколо камери. */
         const val EDGE = 9f

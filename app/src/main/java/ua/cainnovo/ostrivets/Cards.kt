@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +60,7 @@ fun CardContent(e: Event, rows: List<List<Status>>, status: StatusData, wave: Co
     if (e is NotesEvent) return NotesPager(e)
     Box(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 6.dp)) {
         when (e) {
+            is AmbientEvent -> AmbientCard(e.data)
             StatusEvent -> StatusPanel(rows, status)
             is ChargingEvent -> ChargingCard(e)
             is TimerEvent -> TimerCard(e)
@@ -318,4 +320,41 @@ private fun Dots(count: Int, current: Int) {
             )
         }
     }
+}
+
+// ---------- Погода й тривога ----------
+
+@Composable
+private fun AmbientCard(a: Ambient) = Column {
+    val context = LocalContext.current
+    a.weather?.let { w ->
+        AmbientRow({ Opener.openWidget(context, WidgetKind.WEATHER) }, { WeatherIcon(w, 40.dp) }) {
+            Label(w.temp ?: "Погоду не прочитано", Color.White, 17.sp)
+            if (w.details.isNotEmpty()) Label(w.details.joinToString(" · "), Muted, 12.sp)
+        }
+    }
+    a.alert?.let { x ->
+        AmbientRow({ Opener.openWidget(context, WidgetKind.ALERT) }, { AlertSign(x.state, 40.dp, big = true) }) {
+            Label(if (x.place.isBlank()) x.title else "${x.title} · ${x.place}", Color.White, 14.sp)
+            if (x.details.isNotBlank()) {
+                Text(
+                    x.details, color = Muted, fontSize = 12.sp, lineHeight = 15.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AmbientRow(
+    onClick: () -> Unit, icon: @Composable () -> Unit, text: @Composable () -> Unit,
+) = Row(
+    Modifier.fillMaxWidth().height((Geometry.AMBIENT_ROW * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp)
+        .clickable(onClick = onClick),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { icon() }
+    Spacer(Modifier.width(14.dp))
+    Column(Modifier.weight(1f)) { text() }
 }

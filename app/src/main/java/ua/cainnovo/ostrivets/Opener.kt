@@ -21,7 +21,7 @@ object Opener {
 
     fun open(c: Context, e: Event) {
         when (e) {
-            StatusEvent -> start(c, Intent(c, MainActivity::class.java))
+            StatusEvent, is AmbientEvent -> start(c, Intent(c, MainActivity::class.java))
             is MusicEvent -> MediaWatcher.current?.sessionActivity
                 ?.let { send(c, it) }.orLaunch(c, e.pkg)
             is TimerEvent -> e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
@@ -37,6 +37,12 @@ object Opener {
         }
         if (Hub.ui.value.expanded) Hub.collapse()
         else if (e is NoteEvent || e is ChargingEvent) Hub.swipeUp()
+    }
+
+    fun openWidget(c: Context, kind: WidgetKind) {
+        val i = c.packageManager.getLaunchIntentForPackage(kind.provider.packageName)
+        if (i != null) start(c, i) else Widgets.click(kind)
+        Hub.collapse()
     }
 
     private fun openNote(c: Context, e: NoteEvent) {

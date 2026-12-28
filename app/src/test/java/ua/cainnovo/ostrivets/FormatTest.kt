@@ -118,6 +118,25 @@ class FormatTest {
         assertEquals(true, g.card(e, 0).top + g.card(e, 0).height < 320f)
     }
 
+    @Test fun alert() {
+        val red = Alert.parse("Повітряна тривога", "Триває з 11:40", "Червоний рівень\nракети", "Громада")
+        assertEquals(AlertState.RED, red.state)
+        assertEquals("11:40", red.since)
+        assertEquals(AlertState.YELLOW, Alert.parse("Повітряна тривога", "Триває з 11:40", "Жовтий рівень\nдрони", "").state)
+        // Рівень невідомий або інша загроза: червоний.
+        assertEquals(AlertState.RED, Alert.parse("Повітряна тривога", "Триває зараз", "", "").state)
+        assertEquals(AlertState.RED, Alert.parse("Тривога", "Триває з 11:40", "Загроза артобстрілу", "").state)
+        val clear = Alert.parse("Тривоги немає", "Тихо з учора 23:10", "Остання тривала 45 хв", "")
+        assertEquals(AlertState.CLEAR, clear.state)
+        assertEquals("23:10", clear.since)
+        // Час даних не є часом початку.
+        assertNull(Alert.parse("Тривоги немає", "Дані на 12:03", "", "").since)
+        // «Тихо» лише тоді, коли це сказано прямо.
+        for (t in listOf("Немає свіжих даних", "Немає даних", "", "Натисніть, щоб обрати громаду", "Тривоги", "Тихо")) {
+            assertEquals(t, AlertState.UNKNOWN, Alert.parse(t, "Тихо з 09:14", "Тоді тривоги не було", "").state)
+        }
+    }
+
     @Test fun position() {
         val m = MusicEvent("p", "t", "a", null, true, durationMs = 10_000, positionMs = 2_000, positionTime = 100)
         assertEquals(5_000L, m.positionAt(3_100))

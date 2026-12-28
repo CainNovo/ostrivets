@@ -2,6 +2,7 @@ package ua.cainnovo.ostrivets
 
 import android.annotation.SuppressLint
 import android.app.NotificationManager
+import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -11,6 +12,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings as SystemSettings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -79,6 +81,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Prefs.load(this)
+        Widgets.start(this)
         setContent {
             val dark = isSystemInDarkTheme()
             val c = LocalContext.current
@@ -86,7 +89,8 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     var apps by rememberSaveable { mutableStateOf(false) }
                     BackHandler(apps) { apps = false }
-                    if (apps) AppsScreen { apps = false } else MainScreen(access) { apps = true }
+                    if (apps) AppsScreen { apps = false }
+                    else MainScreen(access, ::connect, ::configure) { apps = true }
                 }
             }
         }
@@ -102,6 +106,73 @@ class MainActivity : ComponentActivity() {
                 delay(1_000)
             }
         }
+    }
+
+    /** Крок 1: дозвіл на віджет. Система питає його один раз. */
+    private fun connect(kind: WidgetKind) {
+        if (!Widgets.isInstalled(kind)) {
+            toast("Спершу встанови «${kind.title}»")
+            return
+        }
+        val id = Widgets.allocate()
+        joining = Joining(kind, id, isNew = true)
+        if (Widgets.bind(kind, id)) return afterBind()
+        runCatching {
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, kind.provider),
+                BIND,
+            )
+        }.onFailure { cancelJoining("Телефон не дозволив під'єднати віджет") }
+    }
+
+    /** Крок 2: для тривоги треба вибрати громаду. */
+    private fun afterBind() {
+        val j = joining ?: return
+        if (j.kind == WidgetKind.ALERT) openConfig(j) else finishJoining()
+    }
+
+    private fun configure(kind: WidgetKind) {
+        openConfig(Joining(kind, Widgets.id(kind), isNew = false).also { joining = it })
+    }
+
+    private fun openConfig(j: Joining) {
+        runCatching {
+            Widgets.host()!!.startAppWidgetConfigureActivityForResult(this, j.id, 0, CONFIGURE, null)
+        }.onFailure { cancelJoining("Не вдалося відкрити вибір громади") }
+    }
+
+    private fun finishJoining() {
+        joining?.let { Widgets.attach(it.kind, it.id) }
+        joining = null
+    }
+
+    private fun cancelJoining(message: String?) {
+        joining?.let { if (it.isNew) Widgets.discard(it.id) }
+        joining = null
+        message?.let(::toast)
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    @Deprecated("Вибір громади в віджеті працює лише через цей виклик")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            BIND -> if (resultCode == RESULT_OK) afterBind() else cancelJoining(null)
+            CONFIGURE -> if (resultCode == RESULT_OK) finishJoining() else cancelJoining(null)
+        }
+    }
+
+    private data class Joining(val kind: WidgetKind, val id: Int, val isNew: Boolean)
+
+    private companion object {
+        const val BIND = 1
+        const val CONFIGURE = 2
+        var joining: Joining? = null
     }
 
     override fun onPause() {
@@ -139,10 +210,17 @@ private fun Context.go(action: String, uri: Uri? = null, extras: Intent.() -> Un
 
 @SuppressLint("BatteryLife")
 @Composable
-private fun MainScreen(access: Access, openApps: () -> Unit) {
+private fun MainScreen(
+    access: Access,
+    connect: (WidgetKind) -> Unit,
+    configure: (WidgetKind) -> Unit,
+    openApps: () -> Unit,
+) {
     val c = LocalContext.current
     val s by Prefs.flow.collectAsState()
     val env by Hub.env.collectAsState()
+    val joined by Widgets.connected.collectAsState()
+    val widgetInfo by Widgets.diagnostics.collectAsState()
     val timerInfo by Hub.timerDiagnostics.collectAsState()
     val pkgUri = Uri.fromParts("package", c.packageName, null)
     fun set(change: (Settings) -> Settings) = Prefs.update(c, change)
@@ -214,7 +292,7 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
             when (s.idle) {
                 Idle.NOTES -> Hint(
                     "Одне сповіщення показується саме, кілька показуються числом. Дотик розгортає, " +
-                        "гортання вбік перемикає, проведення вниз відкриває шторку. Без сповіщень острівець схований."
+                        "гортання вбік перемикає, проведення вниз відкриває шторку. Без сповіщень видно погоду й тривогу, якщо їх під'єднано."
                 )
                 Idle.STATUS -> Hint(
                     "Дотик розгортає панель, проведення вниз відкриває шторку, " +
@@ -238,6 +316,25 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
                 }
                 Hint("У панелі видно лише те, що зараз увімкнено, і без того, що вже є біля камери.")
             }
+        }
+
+        Section("Погода й тривога") {
+            WidgetKind.entries.forEach { k ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(k.title, Modifier.weight(1f))
+                    if (k in joined) {
+                        if (k == WidgetKind.ALERT) TextButton({ configure(k) }) { Text("Громада") }
+                        TextButton({ Widgets.detach(k) }) { Text("Від'єднати") }
+                    } else {
+                        Button({ connect(k) }) { Text("Під'єднати") }
+                    }
+                }
+            }
+            Hint(
+                "Видно, коли немає сповіщень. Під час тривоги її значок стоїть поруч із будь-якою подією. " +
+                    "«?» означає, що свіжих даних немає."
+            )
+            Hint("Острівець лише дублює. Орієнтуйся на сирену й застосунок «Повітряна тривога».")
         }
 
         Section("Розмір і положення") {
@@ -292,6 +389,15 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
                         .setPrimaryClip(ClipData.newPlainText("timer", info))
                 }) { Text("Скопіювати") }
             }
+        }
+        if (widgetInfo.isNotEmpty()) Section("Перевірка віджетів") {
+            Hint("Якщо погода чи тривога показуються неправильно, скопіюй дані й надішли в чат із Claude.")
+            val all = widgetInfo.entries.joinToString("\n\n") { "v${BuildConfig.VERSION_NAME} ${it.key}\n${it.value}" }
+            Text(all, style = MaterialTheme.typography.bodySmall)
+            OutlinedButton({
+                c.getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("widgets", all))
+            }) { Text("Скопіювати") }
         }
         Hint("Версія ${BuildConfig.VERSION_NAME}")
     }

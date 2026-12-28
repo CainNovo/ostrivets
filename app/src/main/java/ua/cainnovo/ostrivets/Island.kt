@@ -71,10 +71,11 @@ fun Island(camera: Camera) {
     val ui by Hub.ui.collectAsState()
     val s by Prefs.flow.collectAsState()
     val status by StatusWatcher.data.collectAsState()
+    val around by Widgets.state.collectAsState()
     val density = LocalDensity.current
     val screenPx = LocalContext.current.resources.displayMetrics.widthPixels
     val measure = remember(density) { PaintMeasure(density.density, density.fontScale) }
-    val geometry = Geometry(s, camera, density.density, density.fontScale, screenPx, status, measure)
+    val geometry = Geometry(s, camera, density.density, density.fontScale, screenPx, status, measure, around.alarm)
     val rows = Status.panelRows(s, status)
     val event = ui.event
     val wave = waveColorOf((event as? MusicEvent)?.art)
@@ -120,14 +121,14 @@ fun Island(camera: Camera) {
                         val now = Hub.ui.value
                         when {
                             !now.expanded -> Hub.expand()
-                            now.event == StatusEvent || y <= stripPx -> Hub.collapse()
+                            now.event == StatusEvent || now.event is AmbientEvent || y <= stripPx -> Hub.collapse()
                             else -> now.event?.let { Opener.open(context, it) }
                         }
                     },
                     onSwipeUp = { Hub.swipeUp() },
                     onSwipeDown = {
                         val now = Hub.ui.value
-                        if (now.event == StatusEvent || now.event is NotesEvent && !now.expanded) {
+                        if (now.event == StatusEvent || now.event is AmbientEvent || now.event is NotesEvent && !now.expanded) {
                             Hub.collapse()
                             Hub.openShade?.invoke()
                         }
@@ -139,7 +140,8 @@ fun Island(camera: Camera) {
                 Waves(wave, event.playing && p < 1f, Modifier.matchParentSize().alpha((1 - p * 2).coerceAtLeast(0f)))
             }
             if (event != null) {
-                val stays = event !is MusicEvent && event !is NoteEvent && event !is NotesEvent
+                val stays = event !is MusicEvent && event !is NoteEvent && event !is NotesEvent &&
+                    event !is AmbientEvent
                 val alpha = if (stays) 1f else (1 - p * 2.5f).coerceAtLeast(0f)
                 // Вміст одразу має кінцеву ширину, щоб текст не перестрибував, поки острівець росте.
                 Box(
@@ -148,7 +150,7 @@ fun Island(camera: Camera) {
                         .wrapContentSize(Alignment.TopCenter, unbounded = true)
                         .size(lerp(target.width.dp, full.width.dp, p), strip)
                         .alpha(alpha)
-                ) { Compact(event, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), geometry.lines) }
+                ) { Compact(event, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), geometry.lines, around.alert) }
                 if (event is MusicEvent && !ui.expanded) {
                     PlayZone(Modifier.align(Alignment.TopEnd), minOf((pillW - cameraDp) / 2, 48.dp), strip)
                 }
@@ -233,11 +235,16 @@ private fun rememberOpenApp(): () -> Unit {
 }
 
 @Composable
-private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int) {
-    if (e is NotesEvent && e.notes.size == 1) return Compact(e.current, camera, s, padding, lines)
+private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, alert: Alert?) {
+    if (e is NotesEvent && e.notes.size == 1) return Compact(e.current, camera, s, padding, lines, alert)
     Row(Modifier.fillMaxSize().padding(horizontal = padding), verticalAlignment = Alignment.CenterVertically) {
         Half(Alignment.Start) {
+            if (alert?.active == true && e !is AmbientEvent) AlertSign(alert.state, CompactSize.BADGE.dp)
             when (e) {
+                is AmbientEvent -> e.data.weather?.let { w ->
+                    WeatherIcon(w, 20.dp)
+                    Label(w.temp ?: "—", Color.White)
+                }
                 StatusEvent -> StatusSide(s.left)
                 is MusicEvent -> {
                     Art(e.art, 20.dp, 5.dp)
@@ -258,6 +265,10 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int) 
         Spacer(Modifier.width(camera + Geometry.CAMERA_GAP.dp))
         Half(Alignment.End) {
             when (e) {
+                is AmbientEvent -> e.data.alert?.let { a ->
+                    a.since?.let { Label(it, Color.White, 12.sp) }
+                    AlertSign(a.state, 20.dp)
+                }
                 StatusEvent -> StatusSide(s.right)
                 is MusicEvent -> {
                     if (e.artist.isNotBlank()) Lines(e.artist, Muted, lines, TextAlign.End)
@@ -358,4 +369,33 @@ fun Art(art: Bitmap?, size: Dp, radius: Dp) {
 fun AppIcon(icon: Bitmap?, size: Dp) {
     if (icon != null) Image(remember(icon) { icon.asImageBitmap() }, null, Modifier.size(size))
     else Box(Modifier.size(size).background(Color(0xFF85B7EB), CircleShape))
+}
+
+/** Значок стану тривоги. [big]: контурна бомба для розгорнутого вигляду. */
+@Composable
+fun AlertSign(state: AlertState, size: Dp, big: Boolean = false) = Image(
+    painterResource(
+        when (state) {
+            AlertState.RED -> if (big) R.drawable.ic_alert_red_big else R.drawable.ic_alert_red
+            AlertState.YELLOW -> R.drawable.ic_alert_yellow
+            AlertState.CLEAR -> R.drawable.ic_alert_clear
+            AlertState.UNKNOWN -> R.drawable.ic_alert_unknown
+        }
+    ),
+    when (state) {
+        AlertState.RED, AlertState.YELLOW -> "Тривога"
+        AlertState.CLEAR -> "Тривоги немає"
+        AlertState.UNKNOWN -> "Стан тривоги невідомий"
+    },
+    Modifier.size(size),
+)
+
+@Composable
+fun WeatherIcon(w: Weather, size: Dp) {
+    w.icon?.let { icon ->
+        Image(
+            remember(icon) { icon.asImageBitmap() }, null, Modifier.size(size),
+            contentScale = ContentScale.Fit,
+        )
+    }
 }

@@ -25,11 +25,24 @@ class CompactSize(
     private val status: StatusData,
     private val fontScale: Float,
     private val m: Measure,
+    /** Поруч із подією стоїть трикутник тривоги. */
+    private val badge: Boolean = false,
 ) {
     /** Два рядки, лише якщо вони вміщуються у висоту острівця. */
     val lines = if (s.heightDp >= 23 * fontScale) 2 else 1
 
-    fun halves(e: Event): Pair<Float, Float> = when (e) {
+    fun halves(e: Event): Pair<Float, Float> {
+        val (left, right) = content(e)
+        return if (badge && e !is AmbientEvent) left + BADGE + GAP to right else left to right
+    }
+
+    private fun content(e: Event): Pair<Float, Float> = when (e) {
+        is AmbientEvent -> {
+            val w = e.data.weather
+            val a = e.data.alert
+            (if (w == null) 0f else ICON + GAP + m.width(w.temp ?: "—", 13f)) to
+                if (a == null) 0f else ICON + if (a.since == null) 0f else GAP + m.width("00:00", 12f)
+        }
         StatusEvent -> side(s.left) to side(s.right)
         is MusicEvent -> ICON + GAP + block(e.title) to
             ICON + if (e.artist.isBlank()) 0f else GAP + block(e.artist)
@@ -40,7 +53,7 @@ class CompactSize(
             m.width(zeros(e.endAt?.let { Format.countdown(it - System.currentTimeMillis()) } ?: e.text.orEmpty()), 13f),
         )
         is NotesEvent ->
-            if (e.notes.size == 1) halves(e.current) else ICON to m.width("${e.notes.size}", 13f)
+            if (e.notes.size == 1) content(e.current) else ICON to m.width("${e.notes.size}", 13f)
         is NoteEvent -> {
             val text = notePreview(e, s)
             if (text == null) {
@@ -83,6 +96,7 @@ class CompactSize(
 
     companion object {
         const val TEXT = 11f
+        const val BADGE = 19f
         private const val ICON = 20f
         private const val GAP = 6f
         private const val SHORT = 56f

@@ -59,6 +59,7 @@ class IslandService : AccessibilityService() {
         tearDown()
         Prefs.load(this)
         wm = getSystemService(WindowManager::class.java)
+        Widgets.start(this)
         addIsland()
         listen()
         Hub.setEnv {
@@ -72,7 +73,7 @@ class IslandService : AccessibilityService() {
         }
         Hub.probe = ::probe
         Hub.openShade = { performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }
-        scope?.let { watchScreen(it); watchCharging(it); watchStatuses(it) }
+        scope?.let { watchScreen(it); watchCharging(it); watchStatuses(it); watchWidgets(it) }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -171,10 +172,11 @@ class IslandService : AccessibilityService() {
         s.launch {
             val fontScale = resources.configuration.fontScale
             val measure = PaintMeasure(density, fontScale)
-            combine(Hub.ui, Prefs.flow, StatusWatcher.data) { ui, settings, d ->
+            combine(Hub.ui, Prefs.flow, StatusWatcher.data, Widgets.state) { ui, settings, d, around ->
                 ui.event?.let { e ->
                     val g = Geometry(
                         settings, camera, density, fontScale, resources.displayMetrics.widthPixels, d, measure,
+                        around.alarm,
                     )
                     val shape = if (ui.expanded) g.card(e, Status.panelRows(settings, d).size) else g.pill(e)
                     shape.toPx(density)
@@ -191,6 +193,17 @@ class IslandService : AccessibilityService() {
                 }
             }
         }
+    }
+
+    /** Поки телефоном користуються, стежимо, щоб дані тривоги були свіжі. */
+    private fun watchWidgets(scope: CoroutineScope) = scope.launch {
+        Hub.env.map { it.running && it.screenOn && !it.locked }.distinctUntilChanged()
+            .collectLatest { active ->
+                while (active) {
+                    Widgets.tick()
+                    delay(30_000)
+                }
+            }
     }
 
     private fun watchStatuses(scope: CoroutineScope) {
