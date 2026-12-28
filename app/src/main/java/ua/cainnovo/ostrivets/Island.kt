@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -186,6 +185,7 @@ fun Island(camera: Camera) {
                     }
                 },
         ) {
+            if (event is MusicEvent) Waves(event.art, event.playing, Modifier.matchParentSize())
             if (event != null) {
                 if (ui.expanded && event == StatusEvent) {
                     Box(Modifier.fillMaxWidth().height(s.heightDp.dp)) { Compact(event, cameraDp.dp, s) }
@@ -198,6 +198,7 @@ fun Island(camera: Camera) {
                     ) { Expanded(event) }
                 } else {
                     Compact(event, cameraDp.dp, s)
+                    if (event is MusicEvent) PlayZone(Modifier.align(Alignment.CenterEnd), (w - cameraDp.dp) / 2)
                 }
             }
         }
@@ -205,6 +206,37 @@ fun Island(camera: Camera) {
 }
 
 // ---------- Компактний вигляд ----------
+
+@Composable
+private fun PlayIcon(playing: Boolean, size: Dp) = Icon(
+    if (playing) R.drawable.ic_pause else R.drawable.ic_play, Color.White, size,
+    if (playing) "Пауза" else "Грати",
+)
+
+/** Увесь правий край музичного острівця: дотик керує паузою, утримання відкриває плеєр. */
+@Composable
+private fun PlayZone(modifier: Modifier, width: Dp) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    Box(
+        modifier
+            .fillMaxHeight()
+            .width(width.coerceAtLeast(0.dp))
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onLongPress = {
+                        Hub.ui.value.event?.let {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            Opener.open(context, it)
+                        }
+                    },
+                    onTap = {
+                        (Hub.ui.value.event as? MusicEvent)?.let { MediaWatcher.togglePlay(it.playing) }
+                    },
+                )
+            }
+    )
+}
 
 @Composable
 private fun Compact(e: Event, camera: Dp, s: Settings) {
@@ -222,30 +254,11 @@ private fun Compact(e: Event, camera: Dp, s: Settings) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             when (e) {
                 StatusEvent -> StatusSide(s.right)
-                is MusicEvent -> Bars(e.playing)
+                is MusicEvent -> PlayIcon(e.playing, 20.dp)
                 is ChargingEvent -> Label("${e.percent}%", ChargeColor)
                 is TimerEvent -> Label(timerText(e), if (e.paused) Muted else TimerColor)
                 is NoteEvent -> Label(e.sender, Color.White)
             }
-        }
-    }
-}
-
-/** Смужки «звук іде». Змінюються тричі на секунду, а не щокадру, щоб не садити батарею. */
-@Composable
-private fun Bars(playing: Boolean) {
-    var step by remember { mutableIntStateOf(0) }
-    LaunchedEffect(playing) {
-        while (playing) {
-            delay(330)
-            step++
-        }
-    }
-    val heights = listOf(6, 13, 9, 14, 7, 11)
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        repeat(4) { i ->
-            val h = if (playing) heights[(i * 2 + step * (i + 1)) % heights.size] else 4
-            Box(Modifier.width(3.dp).height(h.dp).background(MusicColor, CircleShape))
         }
     }
 }
@@ -291,7 +304,7 @@ private fun ExpandedMusic(e: MusicEvent) {
             }
             Spacer(Modifier.width(20.dp))
             Control(if (e.playing) R.drawable.ic_pause else R.drawable.ic_play, if (e.playing) "Пауза" else "Грати") {
-                MediaWatcher.current?.transportControls?.let { if (e.playing) it.pause() else it.play() }
+                MediaWatcher.togglePlay(e.playing)
             }
             Spacer(Modifier.width(20.dp))
             Control(R.drawable.ic_next, "Наступний трек") {

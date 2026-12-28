@@ -31,7 +31,7 @@ data class Env(
  */
 object Hub {
     private const val TRANSIENT_MS = 5_000L
-    private const val PAUSED_MUSIC_MS = 10_000L
+    private const val PAUSED_MUSIC_MS = 30_000L
 
     private val handler = Handler(Looper.getMainLooper())
     private val _ui = MutableStateFlow(Ui())

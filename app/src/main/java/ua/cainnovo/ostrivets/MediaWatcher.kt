@@ -83,5 +83,9 @@ class MediaWatcher(context: Context) {
         /** Плеєр, яким керують кнопки острівця. */
         var current: MediaController? = null
             private set
+
+        fun togglePlay(playing: Boolean) {
+            current?.transportControls?.let { if (playing) it.pause() else it.play() }
+        }
     }
 }
