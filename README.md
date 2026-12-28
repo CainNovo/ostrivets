@@ -28,6 +28,7 @@
 | `Compact.kt` | Ширина компактного острівця під вміст |
 | `Waves.kt` | Хвилі музики |
 | `Widgets.kt`, `Ambient.kt` | Погода й тривога з чужих віджетів |
+| `Live.kt`, `LiveView.kt` | Живі події: дзвінки, навігація, прогрес |
 | `NotifService.kt` | Сповіщення й таймер |
 | `MediaWatcher.kt` | Музика |
 | `StatusWatcher.kt`, `StatusView.kt` | Статуси постійного острівця |

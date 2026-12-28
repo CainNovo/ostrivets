@@ -25,6 +25,8 @@ class Geometry(
     status: StatusData,
     measure: Measure,
     badge: Boolean = false,
+    /** Поруч стоїть кружечок другої події. */
+    private val bubble: Boolean = false,
 ) {
     private val screen = screenPx / density
     private val compact = CompactSize(s, status, fontScale, measure, badge)
@@ -42,11 +44,16 @@ class Geometry(
         // Половини однакові, тож ширину задає більша, а камера лишається посередині.
         val (left, right) = compact.halves(e)
         val need = 2 * maxOf(left, right) + camera.diameter / density + CAMERA_GAP + 2 * EDGE
-        val max = maxOf(s.maxWidthDp, s.widthDp).toFloat().coerceAtMost(screen - 8)
+        val side = if (bubble) 2 * (s.heightDp + BUBBLE_GAP) else 0f
+        val max = maxOf(s.maxWidthDp, s.widthDp).toFloat().coerceAtMost(screen - 8 - side)
         val w = need.coerceIn(minOf(s.widthDp.toFloat(), max), max)
         val top = (camera.cy / density - s.heightDp / 2f + s.offsetYDp).coerceAtLeast(0f)
         return Box4(camera.cx / density + s.offsetXDp - w / 2f, top, w, s.heightDp.toFloat())
     }
+
+    /** Кружечок другої події праворуч від [pill]. */
+    fun bubble(pill: Box4) =
+        Box4(pill.left + pill.width + BUBBLE_GAP, pill.top, s.heightDp.toFloat(), s.heightDp.toFloat())
 
     /**
      * Розгорнутий острівець: верхній край той самий, що в компактного.
@@ -71,6 +78,11 @@ class Geometry(
                 20f + n * PANEL_ROW + (n - 1) * PANEL_ROW_GAP
             }
             is MusicEvent -> if (e.durationMs > 0) 94f + 34 * text else 64f + 20 * text
+            is LiveEvent -> {
+                val call = e.kind == LiveKind.CALL || e.kind == LiveKind.INCOMING
+                20f + 58 * text + (if (e.progress != null) 14f else 0f) +
+                    if (call) 56f else if (e.actions.isEmpty()) 0f else 50f
+            }
             is TimerEvent -> if (e.actions.isEmpty()) 96f else 142f
             is ChargingEvent -> 20f + 66 * text
             is NoteEvent -> 20f + noteText(e, width, text)
@@ -94,6 +106,7 @@ class Geometry(
 
         /** Відступ вмісту від краю острівця і проміжок навколо камери. */
         const val EDGE = 9f
+        const val BUBBLE_GAP = 6f
         const val CAMERA_GAP = 6f
     }
 }

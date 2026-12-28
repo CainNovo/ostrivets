@@ -2,8 +2,10 @@ package ua.cainnovo.ostrivets
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.os.Parcelable
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
@@ -34,6 +36,7 @@ class NotifService : NotificationListenerService() {
             remember(it)
             if (it.packageName in CLOCKS) handleClock(it)
             keep(it)
+            follow(it)
         }
         publishNotes(false)
     }
@@ -54,12 +57,14 @@ class NotifService : NotificationListenerService() {
         instance = null
         Hub.setTimer(null)
         Hub.setNotes(emptyList(), false)
+        Hub.clearLive()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {
         val first = seen.add(sbn.key)
         remember(sbn)
         keep(sbn)
+        follow(sbn)
         publishNotes(first && sbn.key in shade)
         if (sbn.packageName in CLOCKS && handleClock(sbn)) return
         if (shouldShow(sbn, rankingMap, first)) Hub.showTransient(toNote(sbn))
@@ -71,6 +76,7 @@ class NotifService : NotificationListenerService() {
         if (shade.remove(sbn.key) != null) publishNotes(false)
         Hub.removeTimer(sbn.key)
         Hub.removeNote(sbn.key)
+        Hub.removeLive(sbn.key)
     }
 
     /** Список для острівця: лише те, що можна змахнути, без плеєра й порожніх. */
@@ -97,6 +103,88 @@ class NotifService : NotificationListenerService() {
             arrived,
         )
     }
+
+    /** Постійні сповіщення: дзвінок, навігація, прогрес, інше живе. */
+    private fun follow(sbn: StatusBarNotification) {
+        val e = live(sbn)
+        if (e == null) Hub.removeLive(sbn.key) else Hub.setLive(e)
+    }
+
+    private fun live(sbn: StatusBarNotification): LiveEvent? {
+        val n = sbn.notification
+        val x = n.extras
+        if (sbn.packageName == packageName || sbn.packageName in CLOCKS ||
+            x.containsKey(Notification.EXTRA_MEDIA_SESSION) ||
+            n.flags and Notification.FLAG_GROUP_SUMMARY != 0
+        ) return null
+        val max = x.getInt(Notification.EXTRA_PROGRESS_MAX)
+        val done = x.getInt(Notification.EXTRA_PROGRESS)
+        val waiting = x.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)
+        val callType = x.getInt("android.callType")
+        val promoted = n.flags and FLAG_PROMOTED != 0 || x.getBoolean("android.requestPromotedOngoing")
+        val isCall = callType != 0 || n.category == Notification.CATEGORY_CALL
+        val named = actions(n)
+        val answer = pending(x, "android.answerIntent")
+            ?: named.find { LiveText.isAnswer(it.title) }?.intent
+        val hangUp = pending(x, "android.hangUpIntent") ?: pending(x, "android.declineIntent")
+            ?: named.find { LiveText.isEnd(it.title) }?.intent
+        val kind = when {
+            !sbn.isOngoing -> null
+            isCall && (callType == 1 || callType == 0 && answer != null) -> LiveKind.INCOMING
+            isCall && (callType == 2 || hangUp != null) -> LiveKind.CALL
+            n.category == Notification.CATEGORY_NAVIGATION -> LiveKind.NAV
+            max > 0 && !waiting -> LiveKind.PROGRESS
+            promoted -> LiveKind.OTHER
+            else -> null
+        }
+        val title = x.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
+        val text = x.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().trim()
+        val chip = x.getCharSequence(SHORT_CRITICAL_TEXT)?.toString()?.trim()?.ifEmpty { null }
+        if (kind != null || isCall || max > 0 || n.category == Notification.CATEGORY_NAVIGATION) {
+            val report = buildString {
+                appendLine("kind=$kind category=${n.category} ongoing=${sbn.isOngoing} promoted=$promoted")
+                appendLine("template=${x.getString(Notification.EXTRA_TEMPLATE)} callType=$callType")
+                appendLine("title=$title")
+                appendLine("text=$text")
+                appendLine("sub=${x.getCharSequence(Notification.EXTRA_SUB_TEXT)} chip=$chip")
+                appendLine("progress=$done/$max waiting=$waiting largeIcon=${n.getLargeIcon() != null}")
+                appendLine("chronometer=${x.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)} when-now=${n.`when` - System.currentTimeMillis()}")
+                append("actions=${n.actions?.map { it.title }} answer=${answer != null} hangUp=${hangUp != null}")
+            }
+            Hub.liveDiagnostics.value =
+                (Hub.liveDiagnostics.value - sbn.packageName + (sbn.packageName to report)).entries
+                    .toList().takeLast(6).associate { it.key to it.value }
+        }
+        if (kind == null || title.isEmpty() && text.isEmpty() && chip == null) return null
+        val icon = icon(sbn)
+        return LiveEvent(
+            kind = kind,
+            key = sbn.key,
+            pkg = sbn.packageName,
+            title = title,
+            text = text,
+            chip = chip,
+            progress = if (max > 0 && !waiting) (done.toFloat() / max).coerceIn(0f, 1f) else null,
+            picture = photo(n),
+            icon = icon,
+            startedAt = n.`when`.takeIf {
+                it > 0 && x.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER) &&
+                    !x.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN)
+            },
+            actions = named.filter { !it.reply },
+            answer = answer,
+            hangUp = hangUp,
+            open = n.contentIntent,
+            color = when (kind) {
+                LiveKind.INCOMING, LiveKind.CALL -> 0xFF639922.toInt()
+                LiveKind.NAV -> 0xFF1D9E75.toInt()
+                else -> color(sbn.packageName, icon)
+            },
+        )
+    }
+
+    private fun pending(x: Bundle, key: String): PendingIntent? =
+        runCatching { x.getParcelable(key, PendingIntent::class.java) }.getOrNull()
 
     private fun photo(n: Notification): Bitmap? = runCatching {
         val person = n.extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java)
@@ -290,6 +378,7 @@ class NotifService : NotificationListenerService() {
 
     companion object {
         /** Notification.EXTRA_SHORT_CRITICAL_TEXT, з'явився в Android 16. */
+        private const val FLAG_PROMOTED = 0x00040000
         private const val SHORT_CRITICAL_TEXT = "android.shortCriticalText"
         private val CLOCKS = setOf("com.sec.android.app.clockpackage", "com.google.android.deskclock")
         private var instance: NotifService? = null

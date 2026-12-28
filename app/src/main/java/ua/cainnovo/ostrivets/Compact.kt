@@ -51,6 +51,14 @@ class CompactSize(
             (if (w == null) 0f else ICON + GAP + m.width(w.temp ?: "—", 13f)) to
                 if (a == null) 0f else ICON + if (a.since == null) 0f else GAP + m.width("00:00", 12f)
         }
+        is LiveEvent -> when (e.kind) {
+            LiveKind.INCOMING -> ICON + GAP + block(e.title) to m.width("дзвонить", 12f)
+            LiveKind.CALL -> ICON + GAP + (if (e.startedAt == null) block(e.title) else m.width("00:00", 13f)) to ICON
+            LiveKind.NAV -> ICON + GAP + m.width(e.distance ?: "", 13f) to block(e.street)
+            LiveKind.PROGRESS -> ICON to m.width("100%", 13f)
+            LiveKind.DONE -> ICON to m.width("Готово", 13f)
+            LiveKind.OTHER -> ICON to block(e.chip ?: e.title.ifBlank { e.text })
+        }
         StatusEvent -> side(s.left) to side(s.right)
         is MusicEvent -> ICON + GAP + block(e.title) to
             ICON + if (e.artist.isBlank()) 0f else GAP + block(e.artist)

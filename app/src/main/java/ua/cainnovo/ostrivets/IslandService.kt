@@ -181,10 +181,14 @@ class IslandService : AccessibilityService() {
                 ui.event?.let { e ->
                     val g = Geometry(
                         settings, camera, density, fontScale, resources.displayMetrics.widthPixels, d, measure,
-                        around.alarm,
+                        around.alarm, ui.second != null,
                     )
-                    val shape = if (ui.expanded) g.card(e, Status.panelRows(settings, d).size) else g.pill(e)
-                    shape.toPx(density)
+                    if (ui.expanded) {
+                        listOf(g.card(e, Status.panelRows(settings, d).size))
+                    } else {
+                        val pill = g.pill(e)
+                        listOfNotNull(pill, if (ui.second != null) g.bubble(pill) else null)
+                    }.map { it.toPx(density) }
                 }
             }.distinctUntilChanged().collectLatest { bounds ->
                 if (bounds == null) {
@@ -194,7 +198,9 @@ class IslandService : AccessibilityService() {
                 } else {
                     r.visibility = View.VISIBLE
                     // Вікно ширше за острівець, але дотики ловить лише сам острівець.
-                    r.rootSurfaceControl?.setTouchableRegion(Region(bounds))
+                    r.rootSurfaceControl?.setTouchableRegion(
+                        Region().apply { bounds.forEach { op(it, Region.Op.UNION) } }
+                    )
                 }
             }
         }

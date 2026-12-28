@@ -30,6 +30,7 @@ fun Backdrop(e: Event, wave: Color, modifier: Modifier) {
         is MusicEvent -> if (e.art != null) Cover(e.art, modifier) else Glow(wave, modifier)
         is NoteEvent -> Glow(Color(e.color), modifier)
         is NotesEvent -> if (e.notes.isNotEmpty()) Glow(Color(e.current.color), modifier)
+        is LiveEvent -> Glow(Color(e.color), modifier)
         is TimerEvent -> Glow(Color(0xFFBA7517), modifier)
         is ChargingEvent -> Liquid(e.percent, modifier)
         is AmbientEvent -> when (e.data.alert?.state) {

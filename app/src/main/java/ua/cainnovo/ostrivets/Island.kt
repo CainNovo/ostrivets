@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -75,7 +76,7 @@ fun Island(camera: Camera) {
     val density = LocalDensity.current
     val screenPx = LocalContext.current.resources.displayMetrics.widthPixels
     val measure = remember(density) { PaintMeasure(density.density, density.fontScale) }
-    val geometry = Geometry(s, camera, density.density, density.fontScale, screenPx, status, measure, around.alarm)
+    val geometry = Geometry(s, camera, density.density, density.fontScale, screenPx, status, measure, around.alarm, ui.second != null)
     val rows = Status.panelRows(s, status)
     val event = ui.event
     val wave = waveColorOf((event as? MusicEvent)?.art)
@@ -110,6 +111,7 @@ fun Island(camera: Camera) {
     val cameraDp = (camera.diameter / density.density).dp
 
     Box(Modifier.fillMaxSize()) {
+        Bubble(ui.second.takeIf { !ui.expanded && event != null }, geometry.bubble(target))
         Box(
             Modifier
                 .offset(center - w / 2, pillTop.coerceAtLeast(0.dp))
@@ -150,7 +152,8 @@ fun Island(camera: Camera) {
                         .size(lerp(target.width.dp, full.width.dp, p), strip)
                         .alpha(alpha)
                 ) { Compact(event, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), geometry.lines, around.alert, geometry.badgeLeft(event)) }
-                if (event is MusicEvent && !ui.expanded) {
+                val button = event is MusicEvent || event is LiveEvent && event.kind == LiveKind.CALL && event.hangUp != null
+                if (button && !ui.expanded) {
                     PlayZone(Modifier.align(Alignment.TopEnd), minOf((pillW - cameraDp) / 2, 48.dp), strip)
                 }
             }
@@ -191,6 +194,53 @@ fun Cover(art: Bitmap?, modifier: Modifier) {
             )
         )
     }
+}
+
+/** Друга подія. Дотик ставить її головною, змахування вгору прибирає, утримання відкриває застосунок. */
+@Composable
+private fun Bubble(e: Event?, at: Box4) {
+    val last = remember { arrayOfNulls<Event>(1) }
+    if (e != null) last[0] = e
+    val shown = last[0] ?: return
+    val p by animateFloatAsState(
+        if (e == null) 0f else 1f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "bubble",
+    )
+    val left by animateDpAsState(at.left.dp, spring(dampingRatio = 0.72f, stiffness = 380f), label = "bubbleLeft")
+    if (p < 0.01f) return
+    val context = LocalContext.current
+    val view = LocalView.current
+    val size = at.height.dp
+    Box(
+        Modifier
+            // Кружечок ніби відділяється від острівця.
+            .offset(left - size * (1 - p), at.top.dp)
+            .size(size)
+            .scale(p.coerceIn(0f, 1.1f))
+            .clip(CircleShape)
+            .background(Color.Black)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onLongPress = {
+                        Hub.ui.value.second?.let {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            Opener.open(context, it)
+                        }
+                    },
+                    onTap = { Hub.swap() },
+                )
+            }
+            .pointerInput(Unit) {
+                var total = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { total = 0f },
+                    onDragEnd = { if (total < -6.dp.toPx()) Hub.dismissSecond() },
+                ) { change, dy ->
+                    change.consume()
+                    total += dy
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) { BubbleContent(shown, size) }
 }
 
 /** Утримання всюди відкриває застосунок. */
@@ -254,6 +304,16 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                     Icon(R.drawable.ic_bolt, ChargeColor, 18.dp)
                     if (e.remainingMs > 0) Lines(Format.duration(e.remainingMs), Muted, lines)
                 }
+                is LiveEvent -> {
+                    LiveSign(e, 20.dp)
+                    val since = e.startedAt
+                    when (e.kind) {
+                        LiveKind.INCOMING -> Lines(e.title, Color.White, lines)
+                        LiveKind.CALL -> if (since == null) Lines(e.title, Color.White, lines) else Label(elapsed(since), ChargeColor)
+                        LiveKind.NAV -> e.distance?.let { Label(it, Color.White) }
+                        else -> Unit
+                    }
+                }
                 is NotesEvent -> Icon(R.drawable.ic_bell, Color.White, 18.dp, "Сповіщення")
                 is TimerEvent -> Icon(R.drawable.ic_timer, if (e.paused) Muted else TimerColor, 18.dp)
                 is NoteEvent -> {
@@ -276,6 +336,14 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                     PlayIcon(e.playing, 20.dp)
                 }
                 is ChargingEvent -> Label("${e.percent}%", ChargeColor)
+                is LiveEvent -> when (e.kind) {
+                    LiveKind.INCOMING -> Label("дзвонить", ChargeColor, 12.sp)
+                    LiveKind.CALL -> if (e.hangUp != null) Icon(R.drawable.ic_call_end, EndColor, 20.dp, "Завершити")
+                    LiveKind.NAV -> Lines(e.street, Muted, lines, TextAlign.End)
+                    LiveKind.PROGRESS -> Label(e.percent.orEmpty(), Color.White)
+                    LiveKind.DONE -> Label("Готово", ChargeColor)
+                    LiveKind.OTHER -> Lines(e.chip ?: e.title.ifBlank { e.text }, Color.White, lines, TextAlign.End)
+                }
                 is NotesEvent -> Label("${e.notes.size}", Color.White)
                 is TimerEvent -> Label(timerText(e), if (e.paused) Muted else TimerColor)
                 is NoteEvent -> {
@@ -306,6 +374,7 @@ private fun RowScope.Lines(text: String, color: Color, lines: Int, align: TextAl
 /** Правий край музичного острівця: дотик керує паузою, утримання відкриває плеєр. */
 @Composable
 private fun PlayZone(modifier: Modifier, width: Dp, height: Dp) {
+    val context = LocalContext.current
     val openApp = rememberOpenApp()
     Box(
         modifier
@@ -315,7 +384,11 @@ private fun PlayZone(modifier: Modifier, width: Dp, height: Dp) {
                 detectTapGestures(
                     onLongPress = { openApp() },
                     onTap = {
-                        (Hub.ui.value.event as? MusicEvent)?.let { MediaWatcher.togglePlay(it.playing) }
+                        when (val e = Hub.ui.value.event) {
+                            is MusicEvent -> MediaWatcher.togglePlay(e.playing)
+                            is LiveEvent -> e.hangUp?.let { Opener.send(context, it) }
+                            else -> Unit
+                        }
                     },
                 )
             }

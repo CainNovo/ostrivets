@@ -157,6 +157,31 @@ class FormatTest {
         assertEquals(g(false).pill(note).width, g(true).pill(note).width, 0.01f)
     }
 
+    @Test fun liveText() {
+        assertEquals("250 м", LiveText.distance("250 м · Капушанська вулиця"))
+        assertEquals("1,2 км", LiveText.distance("Через 1,2 км праворуч"))
+        assertNull(LiveText.distance("12 хв, 5 месенджерів"))
+        assertEquals("Капушанська вулиця", LiveText.withoutDistance("250 м · Капушанська вулиця"))
+        assertEquals(true, LiveText.isAnswer("Відповісти"))
+        assertEquals(true, LiveText.isEnd("Завершити виклик"))
+        assertEquals(false, LiveText.isEnd("Вимкнути мікрофон"))
+        val nav = LiveEvent(LiveKind.NAV, "k", "p", "250 м", "у напрямку Капушанська")
+        assertEquals("250 м", nav.distance)
+        assertEquals("у напрямку Капушанська", nav.street)
+        val order = listOf(LiveKind.INCOMING, LiveKind.NAV, LiveKind.CALL, LiveKind.PROGRESS)
+            .map { LiveText.rank(nav.copy(kind = it)) }
+        assertEquals(order.sorted(), order)
+    }
+
+    @Test fun bubble() {
+        val m = Measure { t, sp -> t.length * sp * 0.55f }
+        val g = Geometry(Settings(maxWidthDp = 340), Camera(540, 53, 60), 3f, 1f, 1080, StatusData(), m, false, true)
+        val pill = g.pill(MusicEvent("p", "Дуже довга назва ".repeat(4), "Довгий виконавець ".repeat(4), null, true))
+        val b = g.bubble(pill)
+        assertEquals(true, b.left + b.width <= 360f)
+        assertEquals(180f, pill.left + pill.width / 2, 0.01f)
+    }
+
     @Test fun position() {
         val m = MusicEvent("p", "t", "a", null, true, durationMs = 10_000, positionMs = 2_000, positionTime = 100)
         assertEquals(5_000L, m.positionAt(3_100))

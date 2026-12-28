@@ -5,7 +5,8 @@ import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-data class Ui(val event: Event? = null, val expanded: Boolean = false)
+/** [second]: ще одна подія, стоїть кружечком поруч. */
+data class Ui(val event: Event? = null, val expanded: Boolean = false, val second: Event? = null)
 
 /** Умови екрана. Острівець видно, лише коли [hiddenBecause] дорівнює null. */
 data class Env(
@@ -26,7 +27,8 @@ data class Env(
 
 /**
  * Єдине місце, де вирішується, що показувати.
- * Порядок: тимчасова подія (сповіщення, заряджання), потім таймер, потім музика.
+ * Порядок: вхідний дзвінок, тимчасова подія (сповіщення, заряджання), навігація, дзвінок,
+ * таймер, прогрес, музика. Дві найважливіші видно одночасно.
  * Усі методи викликаються з головного потоку. Нічого не зберігається на диск.
  */
 object Hub {
@@ -61,6 +63,14 @@ object Hub {
     private var timer: TimerEvent? = null
     private var timerDismissed: String? = null
     private var transient: Event? = null
+    private val live = linkedMapOf<String, LiveEvent>()
+    private val liveDismissed = mutableSetOf<String>()
+
+    /** Подія, яку людина сама поставила головною дотиком до кружечка. */
+    private var chosen: String? = null
+
+    /** Що пишуть застосунки в постійних сповіщеннях, лише в пам'яті: для перевірки. */
+    val liveDiagnostics = MutableStateFlow<Map<String, String>>(emptyMap())
     private var notes: List<NoteEvent> = emptyList()
     private var notesDismissed = false
 
@@ -119,10 +129,78 @@ object Hub {
     fun setTimer(t: TimerEvent?) {
         handler.removeCallbacks(endTimer)
         val left = t?.endAt?.minus(System.currentTimeMillis())
+        val old = timer?.key
         timer = if (left != null && left <= 0) null else t
+        if (t != null && t.key != old) chosen = null
         if (timer == null) timerDismissed = null
         else if (left != null) handler.postDelayed(endTimer, left)
         refresh()
+    }
+
+    fun setLive(e: LiveEvent) {
+        val old = live.put(e.key, e)
+        if (old == null) chosen = null
+        val shown = _ui.value
+        // Відповіли на дзвінок: велике вікно з кнопками більше не потрібне.
+        if (old?.kind == LiveKind.INCOMING && e.kind != LiveKind.INCOMING && shown.event?.id == e.id) {
+            _ui.value = shown.copy(expanded = false)
+        }
+        refresh()
+        if (e.kind == LiveKind.INCOMING && old?.kind != LiveKind.INCOMING && _ui.value.event?.id == e.id) {
+            _ui.value = _ui.value.copy(expanded = true)
+        }
+    }
+
+    fun removeLive(key: String) {
+        val old = live.remove(key) ?: return
+        liveDismissed -= key
+        refresh()
+        if (old.kind == LiveKind.PROGRESS && (old.progress ?: 0f) >= 0.95f) {
+            showTransient(old.copy(kind = LiveKind.DONE, key = "$key:done", text = "Готово", progress = null))
+        }
+    }
+
+    fun clearLive() {
+        live.clear()
+        liveDismissed.clear()
+        refresh()
+    }
+
+    /** Дотик до кружечка: події міняються місцями. */
+    fun swap() {
+        val second = _ui.value.second ?: return
+        chosen = second.id
+        handler.removeCallbacks(endTransient)
+        transient = null
+        refresh()
+    }
+
+    private fun dismiss(e: Event) {
+        when (e) {
+            is MusicEvent -> musicDismissed = true
+            is TimerEvent -> timerDismissed = e.key
+            is LiveEvent -> if (e.kind != LiveKind.INCOMING) liveDismissed += e.key
+            else -> Unit
+        }
+    }
+
+    fun dismissSecond() {
+        _ui.value.second?.let(::dismiss)
+        refresh()
+    }
+
+    /** Усе, що триває, за важливістю. Вибране людиною стоїть першим. */
+    private fun lasting(s: Settings): List<Event> {
+        val all = buildList {
+            if (s.live) addAll(
+                live.values.filter { it.key !in liveDismissed && (it.pkg !in s.blocked || it.kind == LiveKind.INCOMING) }
+            )
+            timer?.takeIf { s.timer && it.key != timerDismissed }?.let(::add)
+            music?.takeIf { s.music && musicShown && !musicDismissed }?.let(::add)
+        }.sortedBy { LiveText.rank(it) }
+        val first = all.find { it.id == chosen }
+        if (first == null) chosen = null
+        return if (first == null) all else listOf(first) + (all - first)
     }
 
     fun removeTimer(key: String) {
@@ -194,7 +272,7 @@ object Hub {
             transient = null
             notesOpen = true
             viewed = key
-            _ui.value = Ui(NotesEvent(shownNotes(Prefs.now), key), expanded = true)
+            _ui.value = Ui(NotesEvent(shownNotes(Prefs.now), key), expanded = true, second = _ui.value.second)
             return
         }
         _ui.value = _ui.value.copy(expanded = true)
@@ -212,8 +290,8 @@ object Hub {
         if (_ui.value.expanded) return collapse()
         when (val e = _ui.value.event) {
             null, StatusEvent, is AmbientEvent -> return
-            is MusicEvent -> musicDismissed = true
-            is TimerEvent -> timerDismissed = e.key
+            is MusicEvent, is TimerEvent -> dismiss(e)
+            is LiveEvent -> if (e === transient) transient = null else dismiss(e)
             is NotesEvent -> notesDismissed = true
             is ChargingEvent, is NoteEvent -> {
                 handler.removeCallbacks(endTransient)
@@ -225,8 +303,7 @@ object Hub {
 
     fun refresh() {
         val s = Prefs.now
-        val lasting = timer?.takeIf { s.timer && it.key != timerDismissed }
-            ?: music?.takeIf { s.music && musicShown && !musicDismissed }
+        val lasting = lasting(s)
         val list = shownNotes(s)
         val around = Widgets.state.value
         val ambient = AmbientEvent(around).takeIf { around.connected }
@@ -241,18 +318,23 @@ object Hub {
             _reply.value = null
             handler.removeCallbacks(endTransient)
             transient = null
-            _pending.value = (lasting ?: idle) != null
+            _pending.value = lasting.isNotEmpty() || idle != null
             _ui.value = Ui()
             return
         }
         if (list.isEmpty()) notesOpen = false
-        val event = transient
-            ?: (if (notesOpen) NotesEvent(list, viewed) else null)
-            ?: lasting
-            ?: idle
+        val incoming = lasting.find { (it as? LiveEvent)?.kind == LiveKind.INCOMING }
+        val order = listOfNotNull(
+            incoming,
+            transient,
+            if (notesOpen) NotesEvent(list, viewed) else null,
+        ) + (lasting - setOfNotNull(incoming))
+        val event = order.firstOrNull() ?: idle
+        // Кружечком стоїть лише те, що триває: дві короткі події поруч нічого не дають.
+        val second = order.drop(1).firstOrNull { it in lasting }
         _pending.value = event != null
         val old = _ui.value
         if (!notesOpen || list.none { it.key == _reply.value }) _reply.value = null
-        _ui.value = Ui(event, old.expanded && event != null && event.id == old.event?.id)
+        _ui.value = Ui(event, old.expanded && event != null && event.id == old.event?.id, second)
     }
 }

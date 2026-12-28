@@ -29,6 +29,7 @@ object Opener {
             is TimerEvent -> e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
             is ChargingEvent -> start(c, Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
             is NoteEvent -> openNote(c, e)
+            is LiveEvent -> e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
             is NotesEvent -> {
                 if (e.notes.size > 1 && !Hub.ui.value.expanded) {
                     Hub.openShade?.invoke()

@@ -13,6 +13,8 @@ data class Settings(
     val charging: Boolean = true,
     val timer: Boolean = true,
     val notes: Boolean = true,
+    /** Дзвінки, навігація, завантаження та інше, що триває. */
+    val live: Boolean = true,
     val hideFullscreen: Boolean = true,
     val idle: Idle = Idle.NOTES,
     val left: List<Status> = listOf(Status.SOUND, Status.WIFI),
@@ -49,6 +51,7 @@ object Prefs {
             charging = p.getBoolean("charging", d.charging),
             timer = p.getBoolean("timer", d.timer),
             notes = p.getBoolean("notes", d.notes),
+            live = p.getBoolean("live", d.live),
             hideFullscreen = p.getBoolean("hideFullscreen", d.hideFullscreen),
             idle = Idle.entries.find { it.name == p.getString("idle", null) } ?: d.idle,
             left = p.getString("left", null)?.let(Status::parse) ?: d.left,
@@ -73,6 +76,7 @@ object Prefs {
             putBoolean("charging", s.charging)
             putBoolean("timer", s.timer)
             putBoolean("notes", s.notes)
+            putBoolean("live", s.live)
             putBoolean("hideFullscreen", s.hideFullscreen)
             putString("idle", s.idle.name)
             putString("left", Status.save(s.left))

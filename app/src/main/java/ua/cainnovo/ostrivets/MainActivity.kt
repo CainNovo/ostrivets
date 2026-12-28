@@ -222,6 +222,7 @@ private fun MainScreen(
     val notice by Widgets.notice.collectAsState()
     val joined by Widgets.connected.collectAsState()
     val widgetInfo by Widgets.diagnostics.collectAsState()
+    val liveInfo by Hub.liveDiagnostics.collectAsState()
     val timerInfo by Hub.timerDiagnostics.collectAsState()
     val pkgUri = Uri.fromParts("package", c.packageName, null)
     fun set(change: (Settings) -> Settings) = Prefs.update(c, change)
@@ -276,6 +277,7 @@ private fun MainScreen(
             Toggle("Музика", s.music) { v -> set { it.copy(music = v) } }
             Toggle("Заряджання", s.charging) { v -> set { it.copy(charging = v) } }
             Toggle("Таймер", s.timer) { v -> set { it.copy(timer = v) } }
+            Toggle("Живі події", s.live) { v -> set { it.copy(live = v) } }
             Toggle("Сповіщення", s.notes) { v -> set { it.copy(notes = v) } }
             if (s.notes) {
                 Toggle("Показувати текст у компактному", s.compactText) { v -> set { it.copy(compactText = v) } }
@@ -391,6 +393,18 @@ private fun MainScreen(
                         .setPrimaryClip(ClipData.newPlainText("timer", info))
                 }) { Text("Скопіювати") }
             }
+        }
+        if (liveInfo.isNotEmpty()) Section("Перевірка живих подій") {
+            Hint(
+                "Дзвінки, навігація, завантаження. Якщо щось показується неправильно, скопіюй дані й надішли " +
+                    "в чат із Claude. Тут є імена й тексти зі сповіщень: зайве можна стерти."
+            )
+            val all = liveInfo.entries.joinToString("\n\n") { "v${BuildConfig.VERSION_NAME} ${it.key}\n${it.value}" }
+            Text(all, style = MaterialTheme.typography.bodySmall)
+            OutlinedButton({
+                c.getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("live", all))
+            }) { Text("Скопіювати") }
         }
         if (widgetInfo.isNotEmpty()) Section("Перевірка віджетів") {
             Hint("Якщо погода чи тривога показуються неправильно, скопіюй дані й надішли в чат із Claude.")
