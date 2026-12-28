@@ -56,7 +56,8 @@ class FormatTest {
             location = true, powerSave = true, hotspot = true, vpn = true, alarm = "06:00",
         )
         val rows = Status.panelRows(s, all)
-        assertEquals(2, rows.size)
+        assertEquals(3, rows.size)
+        assertEquals(all.let { d -> Status.forPanel.count { it.isActive(d) && it != Status.BATTERY } }, rows.sumOf { it.size })
         rows.forEach { row ->
             val width = row.sumOf { it.panelWidth } + (row.size - 1) * Status.PANEL_GAP
             assertEquals(true, width <= Status.PANEL_WIDTH - 32)
