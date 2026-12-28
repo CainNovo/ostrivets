@@ -46,14 +46,7 @@ fun StatusSide(list: List<Status>) {
                 )
                 Status.WIFI -> Wifi(d.wifi)
                 Status.MOBILE -> Mobile(d.mobile)
-                Status.BATTERY -> Small(
-                    "${d.battery}%",
-                    when {
-                        d.charging -> Color(0xFF97C459)
-                        d.battery <= 15 -> Color(0xFFF09595)
-                        else -> On
-                    },
-                )
+                Status.BATTERY -> Battery(d.battery, d.charging)
                 Status.SPEED -> Small(Format.speed(d.bytesPerSecond), On)
                 Status.TIME -> Small(d.time, On)
                 Status.ALARM -> {
@@ -62,6 +55,24 @@ fun StatusSide(list: List<Status>) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Battery(percent: Int, charging: Boolean) {
+    val color = when {
+        charging -> Color(0xFF97C459)
+        percent <= 15 -> Color(0xFFF09595)
+        else -> On
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (charging) {
+            Image(
+                painterResource(R.drawable.ic_bolt), "Заряджається",
+                Modifier.size(12.dp), colorFilter = ColorFilter.tint(color),
+            )
+        }
+        Small("$percent%", color)
     }
 }
 

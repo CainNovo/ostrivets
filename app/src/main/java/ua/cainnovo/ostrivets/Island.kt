@@ -144,12 +144,16 @@ fun Island(camera: Camera) {
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onLongPress = {
-                            if (!Hub.ui.value.expanded) {
+                            Hub.ui.value.event?.let {
                                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                Hub.expand()
+                                Opener.open(context, it)
                             }
                         },
-                        onTap = { Hub.ui.value.event?.let { Opener.open(context, it) } },
+                        onTap = {
+                            val now = Hub.ui.value
+                            if (now.expanded) now.event?.let { Opener.open(context, it) }
+                            else Hub.expand()
+                        },
                     )
                 }
                 .pointerInput(Unit) {
