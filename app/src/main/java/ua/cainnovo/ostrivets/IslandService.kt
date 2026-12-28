@@ -169,23 +169,25 @@ class IslandService : AccessibilityService() {
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = s
         s.launch {
+            val fontScale = resources.configuration.fontScale
+            val measure = PaintMeasure(density, fontScale)
             combine(Hub.ui, Prefs.flow, StatusWatcher.data) { ui, settings, d ->
-                Triple(ui, settings, Status.panelRows(settings, d).size)
-            }.distinctUntilChanged().collectLatest { (ui, settings, rows) ->
-                if (ui.event == null) {
+                ui.event?.let { e ->
+                    val g = Geometry(
+                        settings, camera, density, fontScale, resources.displayMetrics.widthPixels, d, measure,
+                    )
+                    val shape = if (ui.expanded) g.card(e, Status.panelRows(settings, d).size) else g.pill(e)
+                    shape.toPx(density)
+                }
+            }.distinctUntilChanged().collectLatest { bounds ->
+                if (bounds == null) {
                     r.rootSurfaceControl?.setTouchableRegion(Region())
                     delay(HIDE_ANIMATION_MS)
                     r.visibility = View.GONE
                 } else {
                     r.visibility = View.VISIBLE
                     // Вікно ширше за острівець, але дотики ловить лише сам острівець.
-                    val g = Geometry(
-                        settings, camera, density, resources.configuration.fontScale,
-                        resources.displayMetrics.widthPixels,
-                    )
-                    val shape = if (ui.expanded) g.card(ui.event, rows) else g.pill(ui.event)
-                    val region = Region(shape.toPx(density))
-                    r.rootSurfaceControl?.setTouchableRegion(region)
+                    r.rootSurfaceControl?.setTouchableRegion(Region(bounds))
                 }
             }
         }

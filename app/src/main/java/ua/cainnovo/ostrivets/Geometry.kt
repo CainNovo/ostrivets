@@ -22,8 +22,14 @@ class Geometry(
     private val density: Float,
     private val fontScale: Float,
     screenPx: Int,
+    status: StatusData,
+    measure: Measure,
 ) {
     private val screen = screenPx / density
+    private val compact = CompactSize(s, status, fontScale, measure)
+
+    /** Скільки рядків тексту вміщується в компактний острівець. */
+    val lines get() = compact.lines
 
     fun hidden(): Box4 {
         val d = camera.diameter / density
@@ -31,9 +37,13 @@ class Geometry(
     }
 
     fun pill(e: Event): Box4 {
-        val w = if (e is NoteEvent) maxOf(NOTE_WIDTH, s.widthDp) else s.widthDp
+        // Половини однакові, тож ширину задає більша, а камера лишається посередині.
+        val (left, right) = compact.halves(e)
+        val need = 2 * maxOf(left, right) + camera.diameter / density + CAMERA_GAP + 2 * EDGE
+        val max = maxOf(s.maxWidthDp, s.widthDp).toFloat().coerceAtMost(screen - 8)
+        val w = need.coerceIn(minOf(s.widthDp.toFloat(), max), max)
         val top = (camera.cy / density - s.heightDp / 2f + s.offsetYDp).coerceAtLeast(0f)
-        return Box4(camera.cx / density + s.offsetXDp - w / 2f, top, w.toFloat(), s.heightDp.toFloat())
+        return Box4(camera.cx / density + s.offsetXDp - w / 2f, top, w, s.heightDp.toFloat())
     }
 
     /**
@@ -67,6 +77,9 @@ class Geometry(
 
     companion object {
         const val NOTE_LINES = 4
-        private const val NOTE_WIDTH = 236
+
+        /** Відступ вмісту від краю острівця і проміжок навколо камери. */
+        const val EDGE = 9f
+        const val CAMERA_GAP = 6f
     }
 }

@@ -1,0 +1,94 @@
+package ua.cainnovo.ostrivets
+
+import android.graphics.Paint
+import android.graphics.Typeface
+
+/** Ширина тексту в dp для розміру в sp. */
+fun interface Measure {
+    fun width(text: String, sp: Float): Float
+}
+
+class PaintMeasure(private val density: Float, private val fontScale: Float) : Measure {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.DEFAULT, 500, false)
+    }
+
+    override fun width(text: String, sp: Float): Float {
+        paint.textSize = sp * density * fontScale
+        return paint.measureText(text) / density
+    }
+}
+
+/** Скільки місця (dp) треба кожній половині компактного острівця. */
+class CompactSize(
+    private val s: Settings,
+    private val status: StatusData,
+    private val fontScale: Float,
+    private val m: Measure,
+) {
+    /** Два рядки, лише якщо вони вміщуються у висоту острівця. */
+    val lines = if (s.heightDp >= 23 * fontScale) 2 else 1
+
+    fun halves(e: Event): Pair<Float, Float> = when (e) {
+        StatusEvent -> side(s.left) to side(s.right)
+        is MusicEvent -> ICON + GAP + block(e.title) to
+            ICON + if (e.artist.isBlank()) 0f else GAP + block(e.artist)
+        is ChargingEvent -> ICON + (if (e.remainingMs > 0) GAP + block(Format.duration(e.remainingMs)) else 0f) to
+            m.width("${e.percent}%", 13f)
+        is TimerEvent -> ICON to maxOf(
+            m.width("00:00", 13f),
+            m.width(zeros(e.endAt?.let { Format.countdown(it - System.currentTimeMillis()) } ?: e.text.orEmpty()), 13f),
+        )
+        is NoteEvent -> {
+            val text = notePreview(e, s)
+            if (text == null) {
+                ICON to m.width(e.sender, 13f)
+            } else {
+                // Довге повідомлення не розтягує острівець, коли ліворуч нічим зайняти місце.
+                val left = ICON + GAP + block(e.sender)
+                left to minOf(block(text), maxOf(left, NOTE_TEXT))
+            }
+        }
+    }
+
+    /** Найменша ширина, за якої текст вміщується в [lines] рядків. */
+    private fun block(text: String): Float {
+        val one = m.width(text, TEXT)
+        if (lines == 1 || one <= SHORT) return one + SLACK
+        val words = text.split(' ').filter { it.isNotEmpty() }
+        val best = (1 until words.size).minOfOrNull { i ->
+            maxOf(
+                m.width(words.take(i).joinToString(" "), TEXT),
+                m.width(words.drop(i).joinToString(" "), TEXT),
+            )
+        }
+        return maxOf(SHORT, best ?: one) + SLACK
+    }
+
+    private fun side(list: List<Status>): Float =
+        list.sumOf { item(it).toDouble() }.toFloat() + (list.size - 1).coerceAtLeast(0) * 7f
+
+    private fun item(x: Status): Float = when (x) {
+        Status.BATTERY -> m.width("${status.battery}%", 12f) + if (status.charging) 12f else 0f
+        // Місце із запасом, щоб ширина не смикалася від кожної цифри.
+        Status.SPEED -> maxOf(m.width("000 КБ/с", 12f), m.width("0,0 МБ/с", 12f))
+        Status.TIME -> m.width(zeros(status.time), 12f)
+        Status.ALARM -> 15f + if (status.alarm == null) 0f else 7f + m.width(zeros(status.alarm), 12f)
+        else -> 16f
+    }
+
+    private fun zeros(t: String) = t.map { if (it.isDigit()) '0' else it }.joinToString("")
+
+    companion object {
+        const val TEXT = 11f
+        private const val ICON = 20f
+        private const val GAP = 6f
+        private const val SHORT = 56f
+        private const val SLACK = 3f
+        private const val NOTE_TEXT = 92f
+
+        /** Початок повідомлення для правої половини або null, якщо показувати лише відправника. */
+        fun notePreview(e: NoteEvent, s: Settings): String? =
+            e.text.replace(Regex("\\s+"), " ").trim().take(90).takeIf { s.compactText && it.isNotEmpty() }
+    }
+}

@@ -198,6 +198,9 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
             Toggle("Заряджання", s.charging) { v -> set { it.copy(charging = v) } }
             Toggle("Таймер", s.timer) { v -> set { it.copy(timer = v) } }
             Toggle("Сповіщення", s.notes) { v -> set { it.copy(notes = v) } }
+            if (s.notes) {
+                Toggle("Показувати текст у компактному", s.compactText) { v -> set { it.copy(compactText = v) } }
+            }
             if (s.notes) OutlinedButton(openApps, Modifier.fillMaxWidth()) { Text("Вибрати застосунки") }
             Toggle("Ховати на повному екрані", s.hideFullscreen) { v -> set { it.copy(hideFullscreen = v) } }
         }
@@ -224,7 +227,8 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
         }
 
         Section("Розмір і положення") {
-            Size("Ширина", s.widthDp, 120..260) { v -> set { it.copy(widthDp = v) } }
+            Size("Найменша ширина", s.widthDp, 100..260) { v -> set { it.copy(widthDp = v) } }
+            Size("Найбільша ширина", s.maxWidthDp, 160..340) { v -> set { it.copy(maxWidthDp = v) } }
             Size("Висота", s.heightDp, 24..44) { v -> set { it.copy(heightDp = v) } }
             Size("Зсув по горизонталі", s.offsetXDp, -20..20) { v -> set { it.copy(offsetXDp = v) } }
             Size("Зсув по вертикалі", s.offsetYDp, -12..20) { v -> set { it.copy(offsetYDp = v) } }
@@ -247,7 +251,7 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
                 val d = Settings()
                 set {
                     it.copy(
-                        widthDp = d.widthDp, heightDp = d.heightDp,
+                        widthDp = d.widthDp, maxWidthDp = d.maxWidthDp, heightDp = d.heightDp,
                         offsetXDp = d.offsetXDp, offsetYDp = d.offsetYDp,
                     )
                 }

@@ -65,7 +65,8 @@ class FormatTest {
     }
 
     @Test fun geometry() {
-        val g = Geometry(Settings(), Camera(540, 53, 60), 3f, 1f, 1080)
+        val m = Measure { t, sp -> t.length * sp * 0.55f }
+        val g = Geometry(Settings(), Camera(540, 53, 60), 3f, 1f, 1080, StatusData(), m)
         val pill = g.pill(StatusEvent)
         val card = g.card(StatusEvent, 1)
         assertEquals(180f, pill.left + pill.width / 2, 0.01f)
@@ -78,6 +79,22 @@ class FormatTest {
         val h = g.card(long, 0).height
         assertEquals(true, h > g.card(short, 0).height)
         assertEquals(h, g.card(long.copy(text = "слово ".repeat(300)), 0).height, 0.01f)
+    }
+
+    @Test fun compactWidth() {
+        val m = Measure { t, sp -> t.length * sp * 0.55f }
+        val g = Geometry(Settings(widthDp = 120), Camera(540, 53, 60), 3f, 1f, 1080, StatusData(), m)
+        fun music(t: String, a: String) = g.pill(MusicEvent("p", t, a, null, true))
+        fun note(t: String) = g.pill(NoteEvent("k", "p", "Олена", t, null, null, false))
+        val short = music("Bartky", "Zlospiv")
+        val long = music("Дуже довга назва треку про щось", "Ще довше ім'я виконавця")
+        assertEquals(true, short.width < long.width)
+        assertEquals(true, music("слово ".repeat(40), "a").width <= 280f)
+        listOf(short, long, note("Добре")).forEach { assertEquals(180f, it.left + it.width / 2, 0.01f) }
+        // Довге повідомлення від короткого відправника не лишає ліву половину порожньою.
+        assertEquals(note("слово ".repeat(5)).width, note("слово ".repeat(50)).width, 25f)
+        val timer = TimerEvent("t", "p", null, "4:32", false, emptyList(), null)
+        assertEquals(g.pill(timer).width, g.pill(timer.copy(text = "9:11")).width, 0.01f)
     }
 
     @Test fun position() {

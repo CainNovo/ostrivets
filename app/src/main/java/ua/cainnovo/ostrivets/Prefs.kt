@@ -19,7 +19,11 @@ data class Settings(
     val panel: Set<Status> = Status.forPanel.toSet(),
     /** Застосунки, чиї сповіщення не показувати. */
     val blocked: Set<String> = emptySet(),
+    /** Показувати початок повідомлення, поки острівець компактний. */
+    val compactText: Boolean = true,
+    /** Найменша ширина: далі острівець росте під вміст до [maxWidthDp]. */
     val widthDp: Int = 174,
+    val maxWidthDp: Int = 280,
     val heightDp: Int = 32,
     val offsetXDp: Int = 0,
     val offsetYDp: Int = 0,
@@ -49,7 +53,9 @@ object Prefs {
             right = p.getString("right", null)?.let(Status::parse) ?: d.right,
             panel = p.getString("panel", null)?.let { Status.parse(it).toSet() } ?: d.panel,
             blocked = p.getStringSet("blocked", emptySet())!!.toSet(),
+            compactText = p.getBoolean("compactText", d.compactText),
             widthDp = p.getInt("width", d.widthDp),
+            maxWidthDp = p.getInt("maxWidth", d.maxWidthDp),
             heightDp = p.getInt("height", d.heightDp),
             offsetXDp = p.getInt("offsetX", d.offsetXDp),
             offsetYDp = p.getInt("offsetY", d.offsetYDp),
@@ -71,7 +77,9 @@ object Prefs {
             putString("right", Status.save(s.right))
             putString("panel", Status.save(s.panel.toList()))
             putStringSet("blocked", s.blocked)
+            putBoolean("compactText", s.compactText)
             putInt("width", s.widthDp)
+            putInt("maxWidth", s.maxWidthDp)
             putInt("height", s.heightDp)
             putInt("offsetX", s.offsetXDp)
             putInt("offsetY", s.offsetYDp)

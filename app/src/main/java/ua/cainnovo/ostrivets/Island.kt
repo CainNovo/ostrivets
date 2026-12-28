@@ -12,11 +12,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -49,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -71,7 +73,8 @@ fun Island(camera: Camera) {
     val status by StatusWatcher.data.collectAsState()
     val density = LocalDensity.current
     val screenPx = LocalContext.current.resources.displayMetrics.widthPixels
-    val geometry = Geometry(s, camera, density.density, density.fontScale, screenPx)
+    val measure = remember(density) { PaintMeasure(density.density, density.fontScale) }
+    val geometry = Geometry(s, camera, density.density, density.fontScale, screenPx, status, measure)
     val rows = Status.panelRows(s, status)
     val event = ui.event
     val wave = waveColorOf((event as? MusicEvent)?.art)
@@ -137,11 +140,16 @@ fun Island(camera: Camera) {
             if (event != null) {
                 val stays = event !is MusicEvent && event !is NoteEvent
                 val alpha = if (stays) 1f else (1 - p * 2.5f).coerceAtLeast(0f)
-                Box(Modifier.fillMaxWidth().height(strip).alpha(alpha)) {
-                    Compact(event, cameraDp, s, lerp(9.dp, 22.dp, p))
-                }
+                // Вміст одразу має кінцеву ширину, щоб текст не перестрибував, поки острівець росте.
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .wrapContentSize(Alignment.TopCenter, unbounded = true)
+                        .size(lerp(target.width.dp, full.width.dp, p), strip)
+                        .alpha(alpha)
+                ) { Compact(event, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), geometry.lines) }
                 if (event is MusicEvent && !ui.expanded) {
-                    PlayZone(Modifier.align(Alignment.TopEnd), (pillW - cameraDp) / 2, strip)
+                    PlayZone(Modifier.align(Alignment.TopEnd), minOf((pillW - cameraDp) / 2, 48.dp), strip)
                 }
             }
             if (shown != null && p > 0.001f) {
@@ -215,31 +223,62 @@ private fun rememberOpenApp(): () -> Unit {
 }
 
 @Composable
-private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp) {
+private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int) {
     Row(Modifier.fillMaxSize().padding(horizontal = padding), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+        Half(Alignment.Start) {
             when (e) {
                 StatusEvent -> StatusSide(s.left)
-                is MusicEvent -> Art(e.art, 20.dp, 5.dp)
-                is ChargingEvent -> Icon(R.drawable.ic_bolt, ChargeColor, 18.dp)
+                is MusicEvent -> {
+                    Art(e.art, 20.dp, 5.dp)
+                    Lines(e.title, Color.White, lines)
+                }
+                is ChargingEvent -> {
+                    Icon(R.drawable.ic_bolt, ChargeColor, 18.dp)
+                    if (e.remainingMs > 0) Lines(Format.duration(e.remainingMs), Muted, lines)
+                }
                 is TimerEvent -> Icon(R.drawable.ic_timer, if (e.paused) Muted else TimerColor, 18.dp)
-                is NoteEvent -> AppIcon(e.icon, 20.dp)
+                is NoteEvent -> {
+                    AppIcon(e.icon, 20.dp)
+                    if (CompactSize.notePreview(e, s) != null) Lines(e.sender, Color.White, lines)
+                }
             }
         }
-        Spacer(Modifier.width(camera + 6.dp))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+        Spacer(Modifier.width(camera + Geometry.CAMERA_GAP.dp))
+        Half(Alignment.End) {
             when (e) {
                 StatusEvent -> StatusSide(s.right)
-                is MusicEvent -> PlayIcon(e.playing, 20.dp)
+                is MusicEvent -> {
+                    if (e.artist.isNotBlank()) Lines(e.artist, Muted, lines, TextAlign.End)
+                    PlayIcon(e.playing, 20.dp)
+                }
                 is ChargingEvent -> Label("${e.percent}%", ChargeColor)
                 is TimerEvent -> Label(timerText(e), if (e.paused) Muted else TimerColor)
-                is NoteEvent -> Label(e.sender, Color.White)
+                is NoteEvent -> {
+                    val text = CompactSize.notePreview(e, s)
+                    if (text == null) Label(e.sender, Color.White) else Lines(text, Muted, lines)
+                }
             }
         }
     }
 }
 
-/** Увесь правий край музичного острівця: дотик керує паузою, утримання відкриває плеєр. */
+@Composable
+private fun RowScope.Half(side: Alignment.Horizontal, content: @Composable RowScope.() -> Unit) = Row(
+    Modifier.weight(1f),
+    horizontalArrangement = Arrangement.spacedBy(6.dp, side),
+    verticalAlignment = Alignment.CenterVertically,
+    content = content,
+)
+
+/** Дрібний текст в один або два рядки. */
+@Composable
+private fun RowScope.Lines(text: String, color: Color, lines: Int, align: TextAlign = TextAlign.Start) = Text(
+    text, Modifier.weight(1f, fill = false), color = color, textAlign = align,
+    fontSize = CompactSize.TEXT.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium,
+    maxLines = lines, overflow = TextOverflow.Ellipsis,
+)
+
+/** Правий край музичного острівця: дотик керує паузою, утримання відкриває плеєр. */
 @Composable
 private fun PlayZone(modifier: Modifier, width: Dp, height: Dp) {
     val openApp = rememberOpenApp()
