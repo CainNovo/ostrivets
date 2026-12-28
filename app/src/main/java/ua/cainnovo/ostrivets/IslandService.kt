@@ -22,6 +22,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.window.OnBackInvokedDispatcher
 import android.widget.FrameLayout
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -35,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -55,7 +57,17 @@ class IslandService : AccessibilityService() {
     /** Коли під'єднали зарядку, якщо її ще не показано. */
     private var pluggedAt: Long? = null
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    /** У горизонтальному положенні вирізу вгорі немає, і острівець стає посередині. */
+    private val camera = MutableStateFlow(Camera(0, 0, 0))
+
+    /** Беремо лише назву вікна, що відкрилося. Текст події не читаємо. */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        val cls = event.className?.toString() ?: return
+        if (Hub.env.value.running) Apps.onWindow(this, pkg, cls)
+    }
+
     override fun onInterrupt() = Unit
 
     override fun onServiceConnected() {
@@ -93,6 +105,7 @@ class IslandService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (root != null) camera.value = readCamera()
         Hub.setEnv { it.copy(landscape = isLandscape(newConfig)) }
     }
 
@@ -132,7 +145,7 @@ class IslandService : AccessibilityService() {
     private fun watchScreen(scope: CoroutineScope) = scope.launch {
         combine(Hub.env, Hub.pending, Prefs.flow) { env, pending, s ->
             env.running && env.screenOn &&
-                (env.locked || pending && !env.landscape && s.hideFullscreen)
+                (env.locked || pending && !env.landscape && (s.hideFullscreen || env.kind == AppKind.VIDEO))
         }.distinctUntilChanged().collectLatest { needed ->
             while (needed) {
                 probe()
@@ -158,8 +171,8 @@ class IslandService : AccessibilityService() {
         }
         r.setViewTreeLifecycleOwner(o)
         r.setViewTreeSavedStateRegistryOwner(o)
-        val camera = camera()
-        r.addView(ComposeView(this).apply { setContent { Island(camera) } })
+        camera.value = readCamera()
+        r.addView(ComposeView(this).apply { setContent { Island(camera.collectAsState().value) } })
         o.resume()
 
         val density = resources.displayMetrics.density
@@ -184,7 +197,7 @@ class IslandService : AccessibilityService() {
         s.launch {
             val fontScale = resources.configuration.fontScale
             val measure = PaintMeasure(density, fontScale)
-            combine(Hub.ui, Prefs.flow, StatusWatcher.data, Widgets.state) { ui, settings, d, around ->
+            combine(Hub.ui, Prefs.flow, StatusWatcher.data, Widgets.state, camera) { ui, settings, d, around, camera ->
                 ui.event?.let { e ->
                     val g = geometryOf(
                         ui, settings, camera, density, fontScale, resources.displayMetrics.widthPixels, d, measure, around,
@@ -261,7 +274,7 @@ class IslandService : AccessibilityService() {
         }
     }
 
-    private fun camera(): Camera {
+    private fun readCamera(): Camera {
         val density = resources.displayMetrics.density
         val width = resources.displayMetrics.widthPixels
         val rect = getSystemService(DisplayManager::class.java)

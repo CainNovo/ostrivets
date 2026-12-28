@@ -7,19 +7,19 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * [second]: ще одна подія, стоїть кружечком поруч. [short]: подія зникне сама за кілька секунд.
- * [idle]: подій немає, видно сповіщення зі шторки, погоду або статуси.
  */
 data class Ui(
     val event: Event? = null,
     val expanded: Boolean = false,
     val second: Event? = null,
     val short: Boolean = false,
-    val idle: Boolean = false,
 ) {
     /** Чи стоїть поруч значок тривоги. */
     fun badge(s: Settings, around: Ambient): Boolean =
         around.alarm && event !is AmbientEvent && (event as? BriefEvent)?.kind != BriefKind.ALERT &&
-            (idle || s.badgeAlways)
+            // Поруч із числом сповіщень значок читався б як кількість тривог.
+            (event as? NotesEvent)?.let { it.notes.size > 1 } != true &&
+            (event == StatusEvent || s.badgeAlways)
 }
 
 /** Умови екрана. Острівець видно, лише коли [hiddenBecause] дорівнює null. */
@@ -29,10 +29,21 @@ data class Env(
     val locked: Boolean = false,
     val landscape: Boolean = false,
     val fullscreen: Boolean = false,
+    /** Відкритий застосунок. */
+    val app: String? = null,
+    val kind: AppKind = AppKind.OTHER,
 ) {
+    /** Гра, фото, відео на весь екран або застосунок, де людина сама сховала острівець. */
+    fun hidingApp(s: Settings): Boolean = s.hideIn[app] ?: when (kind) {
+        AppKind.GAME, AppKind.PHOTO -> true
+        AppKind.VIDEO -> fullscreen || landscape
+        AppKind.OTHER -> false
+    }
+
     fun hiddenBecause(s: Settings): String? = when {
         !running -> "службу не ввімкнено"
         locked -> "екран заблоковано"
+        hidingApp(s) -> "відкрито гру, фото, відео або застосунок, де острівець ховається"
         landscape -> "горизонтальне положення"
         fullscreen && s.hideFullscreen -> "повноекранний режим"
         else -> null
@@ -371,7 +382,12 @@ object Hub {
             handler.removeCallbacks(endTransient)
             transient = null
             _pending.value = lasting.isNotEmpty() || idle != null || _waiting.value.isNotEmpty()
-            _ui.value = Ui()
+            // У грі чи відео видно лише вхідний дзвінок.
+            val env = _env.value
+            val call = lasting.find { (it as? LiveEvent)?.kind == LiveKind.INCOMING }
+                ?.takeIf { env.running && !env.locked && env.hidingApp(s) }
+            val old = _ui.value
+            _ui.value = Ui(call, old.expanded && call != null && call.id == old.event?.id)
             return
         }
         if (list.isEmpty()) notesOpen = false
@@ -389,7 +405,7 @@ object Hub {
         if (!notesOpen || list.none { it.key == _reply.value }) _reply.value = null
         _ui.value = Ui(
             event, old.expanded && event != null && event.id == old.event?.id, second,
-            short = event != null && event === transient, idle = order.isEmpty(),
+            short = event != null && event === transient,
         )
     }
 }

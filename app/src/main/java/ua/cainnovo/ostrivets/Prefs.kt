@@ -47,6 +47,8 @@ data class Settings(
     val blocked: Set<String> = emptySet(),
     /** Застосунки, чий текст приховано: NO_TEXT або APP_ONLY. */
     val limited: Map<String, Privacy> = emptyMap(),
+    /** Чи ховатися, поки застосунок відкрито. Немає запису: вирішує вид застосунку. */
+    val hideIn: Map<String, Boolean> = emptyMap(),
     val spread: Spread = Spread.EVEN,
     /** Значок тривоги поруч із будь-якою подією, а не лише в неактивному острівці. */
     val badgeAlways: Boolean = false,
@@ -102,6 +104,8 @@ object Prefs {
             blocked = p.getStringSet("blocked", emptySet())!!.toSet(),
             limited = listOf(Privacy.NO_TEXT, Privacy.APP_ONLY)
                 .flatMap { x -> p.getStringSet("privacy_${x.name}", emptySet())!!.map { it to x } }.toMap(),
+            hideIn = p.getStringSet("hideIn", emptySet())!!.associateWith { true } +
+                p.getStringSet("showIn", emptySet())!!.associateWith { false },
             spread = Spread.entries.find { it.name == p.getString("spread", null) } ?: d.spread,
             badgeAlways = p.getBoolean("badgeAlways", d.badgeAlways),
             compactText = p.getBoolean("compactText", d.compactText),
@@ -140,6 +144,8 @@ object Prefs {
             listOf(Privacy.NO_TEXT, Privacy.APP_ONLY).forEach { x ->
                 putStringSet("privacy_${x.name}", s.limited.filterValues { it == x }.keys.toSet())
             }
+            putStringSet("hideIn", s.hideIn.filterValues { it }.keys.toSet())
+            putStringSet("showIn", s.hideIn.filterValues { !it }.keys.toSet())
             putString("spread", s.spread.name)
             putBoolean("badgeAlways", s.badgeAlways)
             putBoolean("compactText", s.compactText)

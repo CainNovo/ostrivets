@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Острівець</string>
-    <string name="accessibility_description">Потрібно, щоб малювати острівець поверх рядка стану. Застосунок не читає вміст екрана.</string>
+    <string name="accessibility_description">Потрібно, щоб малювати острівець поверх рядка стану. Також «Острівець» дізнається назву відкритого застосунку, щоб ховатися в іграх, фото й відео. Вміст екрана він не читає.</string>
 </resources>

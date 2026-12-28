@@ -326,8 +326,8 @@ private fun MainScreen(
             Toggle("Показувати сповіщення", s.notes) { v -> set { it.copy(notes = v) } }
             if (s.notes) {
                 Toggle("Показувати текст у компактному", s.compactText) { v -> set { it.copy(compactText = v) } }
-                OutlinedButton({ open(Page.APPS) }, Modifier.fillMaxWidth()) { Text("Застосунки й приватність") }
             }
+            OutlinedButton({ open(Page.APPS) }, Modifier.fillMaxWidth()) { Text("Застосунки й приватність") }
         }
             }
             Page.EVENTS -> {
@@ -401,11 +401,11 @@ private fun MainScreen(
 
         if (WidgetKind.ALERT in joined) Section("Значок тривоги") {
             Choice(
-                listOf(false to "Лише коли острівець неактивний", true to "Завжди, поруч із будь-якою подією"), s.badgeAlways,
+                listOf(false to "Лише коли острівець неактивний", true to "Завжди, поруч із подією"), s.badgeAlways,
             ) { v -> set { it.copy(badgeAlways = v) } }
             Hint(
-                "Неактивний: немає музики, таймера, дзвінка чи іншої події, видно лише сповіщення зі шторки, " +
-                    "погоду або статуси. Початок і відбій тривоги острівець коротко показує завжди, коли його видно."
+                "Неактивний: немає ні подій, ні сповіщень, видно погоду або статуси. Поруч із числом сповіщень " +
+                    "значка немає ніколи. Початок і відбій тривоги острівець коротко показує завжди, коли його видно."
             )
         }
 
@@ -453,6 +453,10 @@ private fun MainScreen(
 
         Section("Поведінка") {
             Toggle("Ховати на повному екрані", s.hideFullscreen) { v -> set { it.copy(hideFullscreen = v) } }
+            Hint(
+                "В іграх, фото й відео на весь екран острівець ховається завжди, крім вхідного дзвінка. " +
+                    "Змінити це для застосунку: «Сповіщення» → «Застосунки»."
+            )
             Toggle("Вібрація на дотик", s.haptics) { v -> set { it.copy(haptics = v) } }
         }
             }
@@ -573,7 +577,7 @@ private fun StatusPicker(
     }
 }
 
-private data class AppRow(val pkg: String, val name: String, val icon: ImageBitmap?)
+private data class AppRow(val pkg: String, val name: String, val icon: ImageBitmap?, val kind: AppKind)
 
 @Composable
 private fun AppsScreen(back: () -> Unit) {
@@ -591,6 +595,7 @@ private fun AppsScreen(back: () -> Unit) {
                     AppRow(
                         a.packageName, pm.getApplicationLabel(a).toString(),
                         runCatching { pm.getApplicationIcon(a).toBitmap(96, 96).asImageBitmap() }.getOrNull(),
+                        Apps.kind(a.packageName, a.category),
                     )
                 }
                 // Застосунки з нещодавніми сповіщеннями йдуть першими.
@@ -603,7 +608,8 @@ private fun AppsScreen(back: () -> Unit) {
         TextButton(back) { Text("‹ Назад") }
         Text("Застосунки й приватність", style = MaterialTheme.typography.titleLarge)
         Hint(
-            "Дотик змінює, що видно в компактному острівці. У розгорнутому завжди повний текст. " +
+            "Дотик відкриває вибір: що видно в компактному острівці й чи ховати його, поки застосунок відкрито. " +
+                "У розгорнутому завжди повний текст. " +
                 "Шторку й заблокований екран налаштовує сам телефон."
         )
         Hint(
@@ -627,18 +633,33 @@ private fun AppsScreen(back: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(a.name)
                         Text(
-                            now.title, style = MaterialTheme.typography.bodySmall,
+                            now.title + (hiding(s.hideIn[a.pkg], a.kind)?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall,
                             color = if (now == Privacy.FULL) MaterialTheme.colorScheme.onSurfaceVariant
                             else MaterialTheme.colorScheme.primary,
                         )
                         Box {
                             DropdownMenu(menu, { menu = false }) {
+                                @Composable
+                                fun item(title: String, chosen: Boolean, change: (Settings) -> Settings) =
+                                    DropdownMenuItem(
+                                        { Text(title) },
+                                        {
+                                            menu = false
+                                            Prefs.update(c, change)
+                                        },
+                                        leadingIcon = { Text(if (chosen) "✓" else "") },
+                                    )
+                                MenuTitle("Сповіщення в острівці")
                                 Privacy.entries.forEach { x ->
-                                    DropdownMenuItem({ Text(x.title) }, {
-                                        menu = false
-                                        Prefs.update(c) { it.withPrivacy(a.pkg, x) }
-                                    })
+                                    item(x.title, x == now) { it.withPrivacy(a.pkg, x) }
                                 }
+                                MenuTitle("Острівець, поки застосунок відкрито")
+                                val rule = s.hideIn[a.pkg]
+                                item("Автоматично: ${hiding(null, a.kind) ?: "видно"}", rule == null) {
+                                    it.copy(hideIn = it.hideIn - a.pkg)
+                                }
+                                item("Ховати", rule == true) { it.copy(hideIn = it.hideIn + (a.pkg to true)) }
+                                item("Не ховати", rule == false) { it.copy(hideIn = it.hideIn + (a.pkg to false)) }
                             }
                         }
                     }
@@ -652,6 +673,21 @@ private fun AppsScreen(back: () -> Unit) {
         }
     }
 }
+
+/** Як острівець поводиться у відкритому застосунку. null: видно, як звичайно. */
+private fun hiding(rule: Boolean?, kind: AppKind): String? = when {
+    rule == true -> "ховається"
+    rule == false -> null
+    kind == AppKind.GAME || kind == AppKind.PHOTO -> "ховається"
+    kind == AppKind.VIDEO -> "ховається на весь екран"
+    else -> null
+}
+
+@Composable
+private fun MenuTitle(text: String) = Text(
+    text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

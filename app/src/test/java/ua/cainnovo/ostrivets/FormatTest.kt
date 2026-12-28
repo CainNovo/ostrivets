@@ -157,8 +157,14 @@ class FormatTest {
         val music = MusicEvent("p", "t", "a", null, true)
         assertEquals(false, Ui(music).badge(Settings(), alarm))
         assertEquals(true, Ui(music).badge(Settings(badgeAlways = true), alarm))
-        assertEquals(true, Ui(NotesEvent(emptyList(), null), idle = true).badge(Settings(), alarm))
-        assertEquals(false, Ui(AmbientEvent(alarm), idle = true).badge(Settings(), alarm))
+        val note = NoteEvent("k", "p", "Олена", "Привіт", null, null, false)
+        val one = NotesEvent(listOf(note), null)
+        val two = NotesEvent(listOf(note, note.copy(key = "k2")), null)
+        assertEquals(false, Ui(one).badge(Settings(), alarm))
+        assertEquals(false, Ui(two).badge(Settings(), alarm))
+        assertEquals(false, Ui(two).badge(Settings(badgeAlways = true), alarm))
+        assertEquals(true, Ui(StatusEvent).badge(Settings(), alarm))
+        assertEquals(false, Ui(AmbientEvent(alarm)).badge(Settings(), alarm))
         assertEquals(false, Ui(music).badge(Settings(badgeAlways = true), Ambient(alert = Alert(AlertState.CLEAR))))
     }
 
@@ -202,6 +208,21 @@ class FormatTest {
         for (t in listOf("https://evil.com/meet.google.com/abc", "https://notzoom.us/j/1", "http://meet.google.com/abc", "Кабінет 12")) {
             assertNull(t, Meetings.link(t))
         }
+    }
+
+    @Test fun hidingApps() {
+        val on = Env(running = true, screenOn = true, app = "p")
+        val s = Settings(hideFullscreen = false)
+        assertNull(on.hiddenBecause(s))
+        assertNull(on.copy(fullscreen = true).hiddenBecause(s))
+        assertEquals(true, on.copy(kind = AppKind.GAME).hiddenBecause(s) != null)
+        assertEquals(true, on.copy(kind = AppKind.PHOTO).hidingApp(s))
+        assertEquals(false, on.copy(kind = AppKind.VIDEO).hidingApp(s))
+        assertEquals(true, on.copy(kind = AppKind.VIDEO, fullscreen = true).hidingApp(s))
+        assertEquals(true, on.hidingApp(s.copy(hideIn = mapOf("p" to true))))
+        assertEquals(false, on.copy(kind = AppKind.GAME).hidingApp(s.copy(hideIn = mapOf("p" to false))))
+        assertEquals(AppKind.PHOTO, Apps.kind("com.sec.android.gallery3d", -1))
+        assertEquals(AppKind.OTHER, Apps.kind("x", null))
     }
 
     @Test fun ago() {

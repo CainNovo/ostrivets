@@ -12,6 +12,13 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <queries>
+        <!-- Щоб помічати повернення на домашній екран і відкрите відео. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <package android:name="com.samsung.android.video" />
+        <package android:name="com.samsung.android.videolist" />
         <!-- Віджети, з яких беруться погода й тривога. -->
         <package android:name="com.sec.android.daemonapp" />
         <package android:name="se.muntian.uaalertwidget" />
