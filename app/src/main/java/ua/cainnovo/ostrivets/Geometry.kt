@@ -15,7 +15,7 @@ data class Box4(val left: Float, val top: Float, val width: Float, val height: F
     )
 }
 
-/** Де стоять острівець і картка. Тим самим розрахунком користуються малювання і ловля дотиків. */
+/** Де стоїть острівець, компактний і розгорнутий. Тим самим розрахунком користуються малювання і ловля дотиків. */
 class Geometry(
     private val s: Settings,
     private val camera: Camera,
@@ -36,28 +36,31 @@ class Geometry(
         return Box4(camera.cx / density + s.offsetXDp - w / 2f, top, w.toFloat(), s.heightDp.toFloat())
     }
 
-    /** [rows] потрібне лише для картки статусів. */
+    /**
+     * Розгорнутий острівець: верхній край той самий, що в компактного.
+     * [rows] потрібне лише для статусів.
+     */
     fun card(e: Event, rows: Int): Box4 {
-        val pill = pill(e)
         val w = minOf(screen - 24f, 400f)
-        return Box4((screen - w) / 2, pill.top + pill.height + CARD_GAP, w, cardHeight(e, rows, w))
+        return Box4((screen - w) / 2, pill(e).top, w, s.heightDp + bodyHeight(e, rows, w))
     }
 
-    private fun cardHeight(e: Event, rows: Int, width: Float): Float {
+    /** Висота вмісту під рядком камери. */
+    private fun bodyHeight(e: Event, rows: Int, width: Float): Float {
         val text = fontScale.coerceAtLeast(1f)
         return when (e) {
             StatusEvent -> {
                 val n = rows.coerceAtLeast(1)
-                32f + n * PANEL_ROW + (n - 1) * PANEL_ROW_GAP
+                20f + n * PANEL_ROW + (n - 1) * PANEL_ROW_GAP
             }
-            is MusicEvent -> if (e.durationMs > 0) 108f + 34 * text else 76f + 20 * text
-            is TimerEvent -> (if (e.actions.isEmpty()) 28f else 76f) + 40 * text
-            is ChargingEvent -> 48f + 40 * text
+            is MusicEvent -> if (e.durationMs > 0) 94f + 34 * text else 64f + 20 * text
+            is TimerEvent -> if (e.actions.isEmpty()) 18f + 20 * text else 62f
+            is ChargingEvent -> 34f + 18 * text
             is NoteEvent -> {
                 val perLine = ((width - 92) / (6.8f * text)).coerceAtLeast(10f)
                 val lines = e.text.split('\n')
                     .sumOf { ceil(it.length / perLine).toInt().coerceAtLeast(1) }.coerceIn(1, NOTE_LINES)
-                32f + (22 + lines * 18) * text
+                20f + (22 + lines * 18) * text
             }
         }
     }
@@ -65,6 +68,5 @@ class Geometry(
     companion object {
         const val NOTE_LINES = 4
         private const val NOTE_WIDTH = 236
-        private const val CARD_GAP = 10f
     }
 }

@@ -15,13 +15,14 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -31,11 +32,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
@@ -59,7 +62,7 @@ val MusicColor = Color(0xFFF0997B)
 val ChargeColor = Color(0xFF97C459)
 val TimerColor = Color(0xFFEF9F27)
 
-private const val CARD_MS = 320
+private const val MORPH_MS = 320
 
 @Composable
 fun Island(camera: Camera) {
@@ -73,102 +76,113 @@ fun Island(camera: Camera) {
     val event = ui.event
     val wave = waveColorOf((event as? MusicEvent)?.art)
 
-    // Подія картки лишається, поки картка закривається.
+    // Вміст останньої події лишається, поки острівець згортається.
     val last = remember { arrayOfNulls<Event>(1) }
     if (ui.expanded && event != null) last[0] = event
     val shown = last[0]
-    val open = ui.expanded && event != null
-    val progress by animateFloatAsState(
-        if (open) 1f else 0f, tween(CARD_MS, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)),
-        label = "card",
+    val p by animateFloatAsState(
+        if (ui.expanded && event != null) 1f else 0f,
+        tween(MORPH_MS, easing = CubicBezierEasing(0.2f, 0.85f, 0.2f, 1f)), label = "morph",
     )
 
-    Box(Modifier.fillMaxSize()) {
-        if (shown != null && progress > 0.001f) {
-            Card(shown, geometry.pill(shown), geometry.card(shown, rows.size), progress, rows, status, wave)
-        }
-        Pill(event, if (event == null) geometry.hidden() else geometry.pill(event), camera, s, wave)
-    }
-}
+    // Компактна форма: пружинить, коли змінюється подія.
+    val target = if (event == null) geometry.hidden() else geometry.pill(event)
+    val bounce = spring<Dp>(dampingRatio = 0.72f, stiffness = 380f)
+    val pillW by animateDpAsState(target.width.dp, bounce, label = "width")
+    val pillH by animateDpAsState(target.height.dp, bounce, label = "height")
+    val pillTop by animateDpAsState(target.top.dp, bounce, label = "top")
+    val pillCenter by animateDpAsState((target.left + target.width / 2).dp, bounce, label = "center")
 
-/** Картка виростає з острівця: форма рухається одразу, вміст проявляється трохи згодом. */
-@Composable
-private fun Card(
-    e: Event, from: Box4, to: Box4, p: Float,
-    rows: List<List<Status>>, status: StatusData, wave: Color,
-) {
+    // Розгорнута форма. Верхній край той самий, тому острівець росте вниз і в боки.
+    val full = geometry.card(shown ?: StatusEvent, rows.size)
+    val fullH by animateDpAsState(full.height.dp, tween(200), label = "fullHeight")
+
+    val w = lerp(pillW, full.width.dp, p).coerceAtLeast(0.dp)
+    val h = lerp(pillH, fullH, p).coerceAtLeast(0.dp)
+    val center = lerp(pillCenter, (full.left + full.width / 2).dp, p)
     val context = LocalContext.current
-    val height by animateDpAsState(to.height.dp, tween(200), label = "cardHeight")
-    val w = lerp(from.width.dp, to.width.dp, p)
-    val h = lerp(from.height.dp, height, p)
-    Box(
-        Modifier
-            .offset(lerp(from.left.dp, to.left.dp, p), lerp(from.top.dp, to.top.dp, p))
-            .size(w, h)
-            .alpha((p * 1.6f).coerceAtMost(1f))
-            .clip(RoundedCornerShape(minOf(h / 2, 30.dp)))
-            .background(Color.Black)
-            .islandGestures(
-                onTap = {
-                    val now = Hub.ui.value
-                    if (now.event == StatusEvent) Hub.collapse()
-                    else now.event?.let { Opener.open(context, it) }
-                },
-                onSwipeUp = { Hub.collapse() },
-            ),
-        contentAlignment = Alignment.TopCenter,
-    ) {
+    val strip = s.heightDp.dp
+    val stripPx = with(density) { strip.toPx() }
+    val cameraDp = (camera.diameter / density.density).dp
+
+    Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
-                .requiredSize(to.width.dp, height)
-                .alpha(((p - 0.4f) / 0.6f).coerceIn(0f, 1f))
-        ) { CardContent(e, rows, status, wave) }
+                .offset(center - w / 2, pillTop.coerceAtLeast(0.dp))
+                .size(w, h)
+                .clip(RoundedCornerShape(minOf(h / 2, 30.dp)))
+                .background(Color.Black)
+                .islandGestures(
+                    onTap = { y ->
+                        val now = Hub.ui.value
+                        when {
+                            !now.expanded -> Hub.expand()
+                            now.event == StatusEvent || y <= stripPx -> Hub.collapse()
+                            else -> now.event?.let { Opener.open(context, it) }
+                        }
+                    },
+                    onSwipeUp = { Hub.swipeUp() },
+                    onSwipeDown = {
+                        if (Hub.ui.value.event == StatusEvent) {
+                            Hub.collapse()
+                            Hub.openShade?.invoke()
+                        }
+                    },
+                ),
+        ) {
+            if (shown is MusicEvent && p > 0.001f) Cover(shown.art, Modifier.matchParentSize().alpha(p))
+            if (event is MusicEvent) {
+                Waves(wave, event.playing && p < 1f, Modifier.matchParentSize().alpha((1 - p * 2).coerceAtLeast(0f)))
+            }
+            if (event != null) {
+                val stays = event !is MusicEvent && event !is NoteEvent
+                val alpha = if (stays) 1f else (1 - p * 2.5f).coerceAtLeast(0f)
+                Box(Modifier.fillMaxWidth().height(strip).alpha(alpha)) {
+                    Compact(event, cameraDp, s, lerp(9.dp, 22.dp, p))
+                }
+                if (event is MusicEvent && !ui.expanded) {
+                    PlayZone(Modifier.align(Alignment.TopEnd), (pillW - cameraDp) / 2, strip)
+                }
+            }
+            if (shown != null && p > 0.001f) {
+                Box(
+                    Modifier
+                        .offset(y = strip)
+                        .wrapContentSize(Alignment.TopCenter, unbounded = true)
+                        .size(full.width.dp, (fullH - strip).coerceAtLeast(0.dp))
+                        .alpha(((p - 0.4f) / 0.6f).coerceIn(0f, 1f))
+                ) { CardContent(shown, rows, status, wave) }
+            }
+        }
     }
 }
 
+/** Затемнена обкладинка: фон розгорнутої музики. */
 @Composable
-private fun Pill(event: Event?, target: Box4, camera: Camera, s: Settings, wave: Color) {
-    val density = LocalDensity.current.density
-    val bounce = spring<Dp>(dampingRatio = 0.72f, stiffness = 380f)
-    val w by animateDpAsState(target.width.dp, bounce, label = "width")
-    val h by animateDpAsState(target.height.dp, bounce, label = "height")
-    val top by animateDpAsState(target.top.dp, bounce, label = "top")
-    val cx by animateDpAsState((target.left + target.width / 2).dp, bounce, label = "center")
-    val cameraDp = (camera.diameter / density).dp
-
-    Box(
-        Modifier
-            .offset(cx - w / 2, top.coerceAtLeast(0.dp))
-            .size(w.coerceAtLeast(0.dp), h.coerceAtLeast(0.dp))
-            .clip(CircleShape)
-            .background(Color.Black)
-            .islandGestures(
-                onTap = { if (Hub.ui.value.expanded) Hub.collapse() else Hub.expand() },
-                onSwipeUp = { Hub.swipeUp() },
-                onSwipeDown = {
-                    if (Hub.ui.value.event == StatusEvent) {
-                        Hub.collapse()
-                        Hub.openShade?.invoke()
-                    }
-                },
-            ),
-    ) {
-        if (event is MusicEvent) Waves(wave, event.playing, Modifier.matchParentSize())
-        if (event != null) {
-            Compact(event, cameraDp, s)
-            if (event is MusicEvent) PlayZone(Modifier.align(Alignment.CenterEnd), (w - cameraDp) / 2)
-        }
+private fun Cover(art: Bitmap?, modifier: Modifier) {
+    if (art == null) return
+    Box(modifier) {
+        Image(
+            remember(art) { art.asImageBitmap() }, null,
+            Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color(0xB3000000), Color(0xD9000000)))
+            )
+        )
     }
 }
 
 /** Утримання всюди відкриває застосунок. */
 @Composable
 private fun Modifier.islandGestures(
-    onTap: () -> Unit, onSwipeUp: () -> Unit, onSwipeDown: () -> Unit = {},
+    onTap: (y: Float) -> Unit, onSwipeUp: () -> Unit, onSwipeDown: () -> Unit = {},
 ): Modifier {
     val openApp = rememberOpenApp()
+    val tap by rememberUpdatedState(onTap)
     return this
-        .pointerInput(Unit) { detectTapGestures(onLongPress = { openApp() }, onTap = { onTap() }) }
+        .pointerInput(Unit) { detectTapGestures(onLongPress = { openApp() }, onTap = { tap(it.y) }) }
         .pointerInput(Unit) {
             var total = 0f
             var done = false
@@ -201,8 +215,8 @@ private fun rememberOpenApp(): () -> Unit {
 }
 
 @Composable
-private fun Compact(e: Event, camera: Dp, s: Settings) {
-    Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp) {
+    Row(Modifier.fillMaxSize().padding(horizontal = padding), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             when (e) {
                 StatusEvent -> StatusSide(s.left)
@@ -227,11 +241,11 @@ private fun Compact(e: Event, camera: Dp, s: Settings) {
 
 /** Увесь правий край музичного острівця: дотик керує паузою, утримання відкриває плеєр. */
 @Composable
-private fun PlayZone(modifier: Modifier, width: Dp) {
+private fun PlayZone(modifier: Modifier, width: Dp, height: Dp) {
     val openApp = rememberOpenApp()
     Box(
         modifier
-            .fillMaxHeight()
+            .height(height)
             .width(width.coerceAtLeast(0.dp))
             .pointerInput(Unit) {
                 detectTapGestures(

@@ -71,7 +71,8 @@ class FormatTest {
         assertEquals(180f, pill.left + pill.width / 2, 0.01f)
         assertEquals(336f, card.width, 0.01f)
         assertEquals(12f, card.left, 0.01f)
-        assertEquals(pill.top + pill.height + 10, card.top, 0.01f)
+        assertEquals(pill.top, card.top, 0.01f)
+        assertEquals(true, card.height > pill.height)
         val short = NoteEvent("k", "p", "Олена", "Привіт", null, null, false)
         val long = short.copy(text = "слово ".repeat(80))
         val h = g.card(long, 0).height

@@ -37,12 +37,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,7 +53,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun CardContent(e: Event, rows: List<List<Status>>, status: StatusData, wave: Color) {
     if (e is MusicEvent) return MusicCard(e, wave)
-    Box(Modifier.fillMaxSize().padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 6.dp)) {
         when (e) {
             StatusEvent -> StatusPanel(rows, status)
             is ChargingEvent -> ChargingCard(e)
@@ -70,20 +68,8 @@ fun CardContent(e: Event, rows: List<List<Status>>, status: StatusData, wave: Co
 
 @Composable
 private fun MusicCard(e: MusicEvent, wave: Color) {
-    e.art?.let { art ->
-        Image(
-            remember(art) { art.asImageBitmap() }, null,
-            Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
-        )
-        // Затемнення, щоб текст читався на будь-якій обкладинці.
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color(0xB3000000), Color(0xD9000000)))
-            )
-        )
-    }
     Column(
-        Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 10.dp),
+        Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 2.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -198,37 +184,32 @@ private fun SeekBar(e: MusicEvent, wave: Color) {
 
 // ---------- Інші події ----------
 
+// Значок і значення таймера та заряджання лишаються вгорі, з боків камери.
+
 @Composable
-private fun ChargingCard(e: ChargingEvent) = Column {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(R.drawable.ic_bolt, ChargeColor, 26.dp)
-        Spacer(Modifier.width(10.dp))
-        Column {
-            Label("Заряджання: ${e.percent}%", Color.White, 15.sp)
-            val left = when {
-                e.percent >= 100 -> "Заряджено"
-                e.remainingMs > 0 -> "До повного: ${Format.duration(e.remainingMs)}"
-                else -> "Час до повного ще невідомий"
-            }
-            Label(left, Muted, 13.sp)
-        }
+private fun ChargingCard(e: ChargingEvent) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    val left = when {
+        e.percent >= 100 -> "Заряджено"
+        e.remainingMs > 0 -> "До повного: ${Format.duration(e.remainingMs)}"
+        else -> "Час до повного ще невідомий"
     }
-    Spacer(Modifier.height(10.dp))
+    Label(left, Muted, 13.sp)
+    Spacer(Modifier.height(8.dp))
     Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(Color(0xFF444444))) {
         Box(Modifier.fillMaxWidth(e.percent.coerceIn(0, 100) / 100f).fillMaxHeight().background(ChargeColor))
     }
 }
 
 @Composable
-private fun TimerCard(e: TimerEvent) = Column {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Label(if (e.paused) "Таймер на паузі" else "Таймер", Color.White, 15.sp)
-        Spacer(Modifier.weight(1f))
-        Label(timerText(e), if (e.paused) Muted else TimerColor, 30.sp)
-    }
-    if (e.actions.isNotEmpty()) {
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { e.actions.forEach { TimerButton(it) } }
+private fun TimerCard(e: TimerEvent) {
+    if (e.actions.isEmpty()) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Label(if (e.paused) "Таймер на паузі" else "Таймер", Muted, 13.sp)
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            e.actions.forEach { TimerButton(it) }
+        }
     }
 }
 

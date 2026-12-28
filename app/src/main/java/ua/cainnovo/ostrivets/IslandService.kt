@@ -178,15 +178,13 @@ class IslandService : AccessibilityService() {
                     r.visibility = View.GONE
                 } else {
                     r.visibility = View.VISIBLE
-                    // Вікно ширше за острівець, але дотики ловить лише сам острівець і картка.
+                    // Вікно ширше за острівець, але дотики ловить лише сам острівець.
                     val g = Geometry(
                         settings, camera, density, resources.configuration.fontScale,
                         resources.displayMetrics.widthPixels,
                     )
-                    val region = Region(g.pill(ui.event).toPx(density))
-                    if (ui.expanded) {
-                        region.op(g.card(ui.event, rows).toPx(density), Region.Op.UNION)
-                    }
+                    val shape = if (ui.expanded) g.card(ui.event, rows) else g.pill(ui.event)
+                    val region = Region(shape.toPx(density))
                     r.rootSurfaceControl?.setTouchableRegion(region)
                 }
             }
