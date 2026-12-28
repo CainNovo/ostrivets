@@ -8,6 +8,16 @@ import kotlinx.coroutines.flow.StateFlow
 /** Що показувати, коли немає подій. */
 enum class Idle(val title: String) { NOTES("Сповіщення"), STATUS("Статуси"), NOTHING("Нічого") }
 
+/** Скільки сповіщення застосунку показує в компактному острівці. */
+enum class Privacy(val title: String) {
+    FULL("Повністю"), NO_TEXT("Без тексту"), APP_ONLY("Лише застосунок"), HIDDEN("Не показувати")
+}
+
+/** Як острівець росте під вміст. */
+enum class Spread(val title: String) {
+    EVEN("Рівномірно"), UNEVEN("Нерівномірно"), SHORT("Нерівномірно для коротких подій")
+}
+
 data class Settings(
     val music: Boolean = true,
     val charging: Boolean = true,
@@ -28,6 +38,11 @@ data class Settings(
     val panel: Set<Status> = Status.forPanel.toSet(),
     /** Застосунки, чиї сповіщення не показувати. */
     val blocked: Set<String> = emptySet(),
+    /** Застосунки, чий текст приховано: NO_TEXT або APP_ONLY. */
+    val limited: Map<String, Privacy> = emptyMap(),
+    val spread: Spread = Spread.EVEN,
+    /** Значок тривоги поруч із будь-якою подією, а не лише в неактивному острівці. */
+    val badgeAlways: Boolean = false,
     /** Показувати початок повідомлення, поки острівець компактний. */
     val compactText: Boolean = true,
     /** Найменша ширина: далі острівець росте під вміст до [maxWidthDp]. */
@@ -36,7 +51,14 @@ data class Settings(
     val heightDp: Int = 32,
     val offsetXDp: Int = 0,
     val offsetYDp: Int = 0,
-)
+) {
+    fun privacy(pkg: String): Privacy = if (pkg in blocked) Privacy.HIDDEN else limited[pkg] ?: Privacy.FULL
+
+    fun withPrivacy(pkg: String, p: Privacy) = copy(
+        blocked = if (p == Privacy.HIDDEN) blocked + pkg else blocked - pkg,
+        limited = if (p == Privacy.NO_TEXT || p == Privacy.APP_ONLY) limited + (pkg to p) else limited - pkg,
+    )
+}
 
 object Prefs {
     private val state = MutableStateFlow(Settings())
@@ -67,6 +89,10 @@ object Prefs {
             right = p.getString("right", null)?.let(Status::parse) ?: d.right,
             panel = p.getString("panel", null)?.let { Status.parse(it).toSet() } ?: d.panel,
             blocked = p.getStringSet("blocked", emptySet())!!.toSet(),
+            limited = listOf(Privacy.NO_TEXT, Privacy.APP_ONLY)
+                .flatMap { x -> p.getStringSet("privacy_${x.name}", emptySet())!!.map { it to x } }.toMap(),
+            spread = Spread.entries.find { it.name == p.getString("spread", null) } ?: d.spread,
+            badgeAlways = p.getBoolean("badgeAlways", d.badgeAlways),
             compactText = p.getBoolean("compactText", d.compactText),
             widthDp = p.getInt("width", d.widthDp),
             maxWidthDp = p.getInt("maxWidth", d.maxWidthDp),
@@ -96,6 +122,11 @@ object Prefs {
             putString("right", Status.save(s.right))
             putString("panel", Status.save(s.panel.toList()))
             putStringSet("blocked", s.blocked)
+            listOf(Privacy.NO_TEXT, Privacy.APP_ONLY).forEach { x ->
+                putStringSet("privacy_${x.name}", s.limited.filterValues { it == x }.keys.toSet())
+            }
+            putString("spread", s.spread.name)
+            putBoolean("badgeAlways", s.badgeAlways)
             putBoolean("compactText", s.compactText)
             putInt("width", s.widthDp)
             putInt("maxWidth", s.maxWidthDp)

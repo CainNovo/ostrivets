@@ -117,6 +117,63 @@ class FormatTest {
         assertEquals(g.pill(timer).width, g.pill(timer.copy(text = "9:11")).width, 0.01f)
     }
 
+    @Test fun uneven() {
+        val m = Measure { t, sp -> t.length * sp * 0.55f }
+        fun g(on: Boolean) =
+            Geometry(Settings(), Camera(540, 53, 60), 3f, 1f, 1080, StatusData(), m, uneven = on)
+        val low = BriefEvent(BriefKind.LOW_BATTERY, 0, 0, "20%", title = "", detail = "")
+        val music = MusicEvent("p", "Дуже довга назва ".repeat(5), "", null, true)
+        for (e in listOf(low, music)) {
+            val even = g(false).pill(e)
+            val own = g(true).pill(e)
+            assertEquals(true, own.width < even.width)
+            // Жоден бік не довший, ніж у рівному, і камера лишається всередині.
+            assertEquals(true, own.left >= even.left - 0.01f)
+            assertEquals(true, own.left + own.width <= even.left + even.width + 0.01f)
+            assertEquals(true, own.left < 170f && own.left + own.width > 190f)
+        }
+        val (l, r) = g(false).sides(g(false).pill(music), Geometry.EDGE)
+        assertEquals(l, r, 0.01f)
+    }
+
+    @Test fun alertNews() {
+        val n = AlertNews()
+        assertEquals(false, n.update(AlertState.UNKNOWN))
+        assertEquals(false, n.update(AlertState.CLEAR))
+        assertEquals(true, n.update(AlertState.RED))
+        // Не встигли показати, дані зникли й повернулися: новина лишається.
+        assertEquals(false, n.update(AlertState.UNKNOWN))
+        assertEquals(true, n.update(AlertState.RED))
+        n.shown()
+        assertEquals(false, n.update(AlertState.YELLOW))
+        assertEquals(false, n.update(AlertState.UNKNOWN))
+        assertEquals(true, n.update(AlertState.CLEAR))
+        // Тривога, що вже триває під час запуску.
+        assertEquals(true, AlertNews().update(AlertState.RED))
+    }
+
+    @Test fun badgePlace() {
+        val alarm = Ambient(alert = Alert(AlertState.RED))
+        val music = MusicEvent("p", "t", "a", null, true)
+        assertEquals(false, Ui(music).badge(Settings(), alarm))
+        assertEquals(true, Ui(music).badge(Settings(badgeAlways = true), alarm))
+        assertEquals(true, Ui(NotesEvent(emptyList(), null), idle = true).badge(Settings(), alarm))
+        assertEquals(false, Ui(AmbientEvent(alarm), idle = true).badge(Settings(), alarm))
+        assertEquals(false, Ui(music).badge(Settings(badgeAlways = true), Ambient(alert = Alert(AlertState.CLEAR))))
+    }
+
+    @Test fun privacy() {
+        val e = NoteEvent("k", "p", "Олена", "Привіт", null, null, false, app = "Месенджер")
+        fun look(x: Privacy) = Settings().withPrivacy("p", x)
+            .let { CompactSize.noteName(e, it) to CompactSize.notePreview(e, it) }
+        assertEquals("Олена" to "Привіт", look(Privacy.FULL))
+        assertEquals("Олена" to null, look(Privacy.NO_TEXT))
+        assertEquals("Месенджер" to null, look(Privacy.APP_ONLY))
+        val hidden = Settings().withPrivacy("p", Privacy.APP_ONLY).withPrivacy("p", Privacy.HIDDEN)
+        assertEquals(setOf("p"), hidden.blocked)
+        assertEquals(Privacy.FULL, hidden.withPrivacy("p", Privacy.FULL).privacy("p"))
+    }
+
     @Test fun ago() {
         assertEquals("щойно", Format.ago(-5_000))
         assertEquals("5 хв", Format.ago(5 * 60_000L + 100))

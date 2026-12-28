@@ -31,7 +31,10 @@ object Opener {
                 ?.let { send(c, it) }.orLaunch(c, e.pkg)
             is TimerEvent -> e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
             is ChargingEvent -> start(c, Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
-            is BriefEvent -> start(
+            is BriefEvent -> if (e.kind == BriefKind.ALERT) {
+                if (!Hub.ui.value.expanded) Hub.swipeUp()
+                return openWidget(c, WidgetKind.ALERT)
+            } else start(
                 c,
                 Intent(
                     when {

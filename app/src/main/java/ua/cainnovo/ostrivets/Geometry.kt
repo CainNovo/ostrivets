@@ -15,6 +15,16 @@ data class Box4(val left: Float, val top: Float, val width: Float, val height: F
     )
 }
 
+/** Розрахунок для того, що показує [ui]. */
+fun geometryOf(
+    ui: Ui, s: Settings, camera: Camera, density: Float, fontScale: Float, screenPx: Int,
+    status: StatusData, measure: Measure, around: Ambient,
+) = Geometry(
+    s, camera, density, fontScale, screenPx, status, measure,
+    badge = ui.badge(s, around), bubble = ui.second != null,
+    uneven = s.spread == Spread.UNEVEN || s.spread == Spread.SHORT && ui.short,
+)
+
 /** Де стоїть острівець, компактний і розгорнутий. Тим самим розрахунком користуються малювання і ловля дотиків. */
 class Geometry(
     private val s: Settings,
@@ -27,8 +37,14 @@ class Geometry(
     badge: Boolean = false,
     /** Поруч стоїть кружечок другої події. */
     private val bubble: Boolean = false,
+    /** Кожен бік росте лише під свій вміст. */
+    private val uneven: Boolean = false,
 ) {
     private val screen = screenPx / density
+
+    /** Де в острівці лишається місце для камери. */
+    private val anchor = camera.cx / density + s.offsetXDp
+    private val hole = camera.diameter / density + CAMERA_GAP
     private val compact = CompactSize(s, status, fontScale, measure, badge)
 
     /** Скільки рядків тексту вміщується в компактний острівець. */
@@ -43,13 +59,24 @@ class Geometry(
     fun pill(e: Event): Box4 {
         // Половини однакові, тож ширину задає більша, а камера лишається посередині.
         val (left, right) = compact.halves(e)
-        val need = 2 * maxOf(left, right) + camera.diameter / density + CAMERA_GAP + 2 * EDGE
+        val need = 2 * maxOf(left, right) + hole + 2 * EDGE
         val side = if (bubble) 2 * (s.heightDp + BUBBLE_GAP) else 0f
         val max = maxOf(s.maxWidthDp, s.widthDp).toFloat().coerceAtMost(screen - 8 - side)
-        val w = need.coerceIn(minOf(s.widthDp.toFloat(), max), max)
         val top = (camera.cy / density - s.heightDp / 2f + s.offsetYDp).coerceAtLeast(0f)
-        return Box4(camera.cx / density + s.offsetXDp - w / 2f, top, w, s.heightDp.toFloat())
+        if (uneven) {
+            // Жоден бік не довший, ніж міг би бути в рівному острівці.
+            val l = (left + hole / 2 + EDGE).coerceAtMost(max / 2)
+            val r = (right + hole / 2 + EDGE).coerceAtMost(max / 2)
+            return Box4(anchor - l, top, l + r, s.heightDp.toFloat())
+        }
+        val w = need.coerceIn(minOf(s.widthDp.toFloat(), max), max)
+        return Box4(anchor - w / 2f, top, w, s.heightDp.toFloat())
     }
+
+    /** Місце для вмісту ліворуч і праворуч від камери в [box] з відступом [padding] від країв. */
+    fun sides(box: Box4, padding: Float): Pair<Float, Float> =
+        (anchor - hole / 2 - box.left - padding).coerceAtLeast(1f) to
+            (box.left + box.width - anchor - hole / 2 - padding).coerceAtLeast(1f)
 
     /** Кружечок другої події праворуч від [pill]. */
     fun bubble(pill: Box4) =

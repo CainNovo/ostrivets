@@ -21,6 +21,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -40,9 +41,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -53,6 +57,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -87,10 +92,13 @@ class MainActivity : ComponentActivity() {
             val c = LocalContext.current
             MaterialTheme(if (dark) dynamicDarkColorScheme(c) else dynamicLightColorScheme(c)) {
                 Surface(Modifier.fillMaxSize()) {
-                    var apps by rememberSaveable { mutableStateOf(false) }
-                    BackHandler(apps) { apps = false }
-                    if (apps) AppsScreen { apps = false }
-                    else MainScreen(access, ::connect, ::configure) { apps = true }
+                    var page by rememberSaveable { mutableStateOf(Page.HOME) }
+                    BackHandler(page != Page.HOME) { page = page.parent }
+                    // Кожен розділ починається згори.
+                    key(page) {
+                        if (page == Page.APPS) AppsScreen { page = page.parent }
+                        else MainScreen(access, ::connect, ::configure, page) { page = it }
+                    }
                 }
             }
         }
@@ -181,11 +189,21 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Розділи налаштувань. */
+enum class Page(val title: String) {
+    HOME("Острівець"), PERMISSIONS("Дозволи"), NOTES("Сповіщення"), EVENTS("Події"),
+    IDLE("Коли немає подій"), LOOK("Вигляд"), CHECK("Діагностика"), APPS("Застосунки");
+
+    val parent get() = if (this == APPS) NOTES else HOME
+}
+
 data class Access(
     val notifications: Boolean = false,
     val accessibility: Boolean = false,
     val battery: Boolean = false,
 ) {
+    val all get() = notifications && accessibility && battery
+
     companion object {
         fun read(c: Context): Access {
             val island = ComponentName(c, IslandService::class.java)
@@ -210,11 +228,43 @@ private fun Context.go(action: String, uri: Uri? = null, extras: Intent.() -> Un
 
 @SuppressLint("BatteryLife")
 @Composable
+private fun Permissions(access: Access) {
+    val c = LocalContext.current
+    val pkgUri = Uri.fromParts("package", c.packageName, null)
+    Section("Дозволи") {
+        Step("1. Доступ до сповіщень", access.notifications) {
+            c.go(SystemSettings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS) {
+                putExtra(
+                    SystemSettings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    ComponentName(c, NotifService::class.java).flattenToString(),
+                )
+            }
+        }
+        Step("2. Спеціальні можливості", access.accessibility) {
+            c.go(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS)
+        }
+        Step("3. Робота без обмежень батареї", access.battery) {
+            c.go(SystemSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)
+        }
+        if (!access.notifications || !access.accessibility) {
+            Hint(
+                "Якщо перемикач сірий: відкрий відомості про застосунок, натисни ⋮ угорі " +
+                    "й вибери «Дозволити обмежені налаштування»."
+            )
+            TextButton({ c.go(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri) }) {
+                Text("Відомості про застосунок")
+            }
+        }
+    }
+}
+
+@Composable
 private fun MainScreen(
     access: Access,
     connect: (WidgetKind) -> Unit,
     configure: (WidgetKind) -> Unit,
-    openApps: () -> Unit,
+    page: Page,
+    open: (Page) -> Unit,
 ) {
     val c = LocalContext.current
     val s by Prefs.flow.collectAsState()
@@ -224,7 +274,6 @@ private fun MainScreen(
     val widgetInfo by Widgets.diagnostics.collectAsState()
     val liveInfo by Hub.liveDiagnostics.collectAsState()
     val timerInfo by Hub.timerDiagnostics.collectAsState()
-    val pkgUri = Uri.fromParts("package", c.packageName, null)
     fun set(change: (Settings) -> Settings) = Prefs.update(c, change)
     var sampleBlocked by remember { mutableStateOf(false) }
     if (sampleBlocked) {
@@ -240,56 +289,54 @@ private fun MainScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Острівець", style = MaterialTheme.typography.headlineMedium)
-        val why = env.hiddenBecause(s)
-        Text(
-            if (why == null) "Працює" else "Зараз не показується: $why",
-            color = if (why == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-        )
-
-        Section("Дозволи") {
-            Step("1. Доступ до сповіщень", access.notifications) {
-                c.go(SystemSettings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS) {
-                    putExtra(
-                        SystemSettings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                        ComponentName(c, NotifService::class.java).flattenToString(),
-                    )
-                }
-            }
-            Step("2. Спеціальні можливості", access.accessibility) {
-                c.go(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS)
-            }
-            Step("3. Робота без обмежень батареї", access.battery) {
-                c.go(SystemSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)
-            }
-            if (!access.notifications || !access.accessibility) {
-                Hint(
-                    "Якщо перемикач сірий: відкрий відомості про застосунок, натисни ⋮ угорі " +
-                        "й вибери «Дозволити обмежені налаштування»."
-                )
-                TextButton({ c.go(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri) }) {
-                    Text("Відомості про застосунок")
-                }
-            }
+        if (page == Page.HOME) {
+            Text("Острівець", style = MaterialTheme.typography.headlineMedium)
+            val why = env.hiddenBecause(s)
+            Text(
+                if (why == null) "Працює" else "Зараз не показується: $why",
+                color = if (why == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            )
+        } else {
+            TextButton({ open(page.parent) }) { Text("‹ Назад") }
+            Text(page.title, style = MaterialTheme.typography.headlineMedium)
         }
 
-        Section("Що показувати") {
+        when (page) {
+            Page.HOME -> {
+                if (access.all) Card(Modifier.fillMaxWidth()) {
+                    Entry(R.drawable.ic_info, "Дозволи", "Усі надано") { open(Page.PERMISSIONS) }
+                } else Permissions(access)
+                Card(Modifier.fillMaxWidth()) {
+                    Entry(R.drawable.ic_bell, "Сповіщення", "Застосунки, приватність") { open(Page.NOTES) }
+                    Entry(R.drawable.ic_bolt, "Події", "Музика, таймер, навушники, заряд") { open(Page.EVENTS) }
+                    Entry(R.drawable.ic_cloud, "Коли немає подій", "Погода й тривога, статуси") { open(Page.IDLE) }
+                    Entry(R.drawable.ic_tune, "Вигляд", "Ширина, положення, вібрація") { open(Page.LOOK) }
+                    Entry(R.drawable.ic_info, "Діагностика", "Перевірки, версія ${BuildConfig.VERSION_NAME}") { open(Page.CHECK) }
+                }
+            }
+            Page.PERMISSIONS -> Permissions(access)
+            Page.NOTES -> {
+        Section("Сповіщення") {
+            Toggle("Показувати сповіщення", s.notes) { v -> set { it.copy(notes = v) } }
+            if (s.notes) {
+                Toggle("Показувати текст у компактному", s.compactText) { v -> set { it.copy(compactText = v) } }
+                OutlinedButton({ open(Page.APPS) }, Modifier.fillMaxWidth()) { Text("Застосунки й приватність") }
+            }
+        }
+            }
+            Page.EVENTS -> {
+        Section("Які події показувати") {
             Toggle("Музика", s.music) { v -> set { it.copy(music = v) } }
+            Toggle("Таймер", s.timer) { v -> set { it.copy(timer = v) } }
+            Toggle("Живі події", s.live) { v -> set { it.copy(live = v) } }
             Toggle("Заряджання", s.charging) { v -> set { it.copy(charging = v) } }
             Toggle("Навушники", s.headphones) { v -> set { it.copy(headphones = v) } }
             Toggle("Режим звуку", s.soundMode) { v -> set { it.copy(soundMode = v) } }
             Toggle("Низький заряд", s.lowBattery) { v -> set { it.copy(lowBattery = v) } }
-            Toggle("Таймер", s.timer) { v -> set { it.copy(timer = v) } }
-            Toggle("Живі події", s.live) { v -> set { it.copy(live = v) } }
-            Toggle("Сповіщення", s.notes) { v -> set { it.copy(notes = v) } }
-            if (s.notes) {
-                Toggle("Показувати текст у компактному", s.compactText) { v -> set { it.copy(compactText = v) } }
-            }
-            if (s.notes) OutlinedButton(openApps, Modifier.fillMaxWidth()) { Text("Вибрати застосунки") }
-            Toggle("Ховати на повному екрані", s.hideFullscreen) { v -> set { it.copy(hideFullscreen = v) } }
-            Toggle("Вібрація на дотик", s.haptics) { v -> set { it.copy(haptics = v) } }
+            Hint("Живі події: дзвінки, навігація, завантаження та інше, що триває.")
         }
-
+            }
+            Page.IDLE -> {
         Section("Коли немає подій") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Idle.entries.forEach { x ->
@@ -339,10 +386,30 @@ private fun MainScreen(
                 }
             }
             Hint(
-                "Видно, коли немає сповіщень. Під час тривоги її значок стоїть поруч із будь-якою подією. " +
+                "Видно, коли немає сповіщень. " +
                     "«?» означає, що свіжих даних немає."
             )
             Hint("Острівець лише дублює. Орієнтуйся на сирену й застосунок «Повітряна тривога».")
+        }
+
+        if (WidgetKind.ALERT in joined) Section("Значок тривоги") {
+            Choice(
+                listOf(false to "Лише коли острівець неактивний", true to "Завжди, поруч із будь-якою подією"), s.badgeAlways,
+            ) { v -> set { it.copy(badgeAlways = v) } }
+            Hint(
+                "Неактивний: немає музики, таймера, дзвінка чи іншої події, видно лише сповіщення зі шторки, " +
+                    "погоду або статуси. Початок і відбій тривоги острівець коротко показує завжди, коли його видно."
+            )
+        }
+
+            }
+            Page.LOOK -> {
+        Section("Ширина") {
+            Choice(Spread.entries.map { it to it.title }, s.spread) { v -> set { it.copy(spread = v) } }
+            Hint(
+                "Нерівномірно: кожен бік від камери росте лише під свій вміст. Короткі події зникають самі: " +
+                    "нове сповіщення, заряджання, навушники, режим звуку. «Найменша ширина» діє лише для рівного острівця."
+            )
         }
 
         Section("Розмір і положення") {
@@ -377,6 +444,12 @@ private fun MainScreen(
             }) { Text("Повернути стандартні") }
         }
 
+        Section("Поведінка") {
+            Toggle("Ховати на повному екрані", s.hideFullscreen) { v -> set { it.copy(hideFullscreen = v) } }
+            Toggle("Вібрація на дотик", s.haptics) { v -> set { it.copy(haptics = v) } }
+        }
+            }
+            Page.CHECK -> {
         Section("Перевірка таймера") {
             Hint(
                 "Таймер Samsung не підтримується: він не передає час іншим застосункам. " +
@@ -420,6 +493,9 @@ private fun MainScreen(
             }) { Text("Скопіювати") }
         }
         Hint("Версія ${BuildConfig.VERSION_NAME}")
+            }
+            Page.APPS -> Unit
+        }
     }
 }
 
@@ -518,7 +594,11 @@ private fun AppsScreen(back: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
         TextButton(back) { Text("‹ Назад") }
-        Text("Чиї сповіщення показувати", style = MaterialTheme.typography.titleLarge)
+        Text("Застосунки й приватність", style = MaterialTheme.typography.titleLarge)
+        Hint(
+            "Дотик змінює, що видно в компактному острівці. У розгорнутому завжди повний текст. " +
+                "Шторку й заблокований екран налаштовує сам телефон."
+        )
         Hint(
             "Щоб сповіщення не дублювалося, натисни «Вікно» біля застосунку й вимкни там вигляд " +
                 "«Спливне». Звук і шторку залиш увімкненими."
@@ -527,30 +607,69 @@ private fun AppsScreen(back: () -> Unit) {
         if (list == null) Hint("Завантажую список…")
         else LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
             items(list, key = { it.pkg }) { a ->
-                val on = a.pkg !in s.blocked
+                val now = s.privacy(a.pkg)
+                var menu by remember { mutableStateOf(false) }
                 Row(
                     Modifier.fillMaxWidth()
-                        .clickable { toggleApp(c, a.pkg, !on) }
+                        .clickable { menu = true }
                         .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     a.icon?.let { Image(remember(it) { it }, null, Modifier.size(32.dp)) }
                     Spacer(Modifier.width(12.dp))
-                    Text(a.name, Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(a.name)
+                        Text(
+                            now.title, style = MaterialTheme.typography.bodySmall,
+                            color = if (now == Privacy.FULL) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.primary,
+                        )
+                        Box {
+                            DropdownMenu(menu, { menu = false }) {
+                                Privacy.entries.forEach { x ->
+                                    DropdownMenuItem({ Text(x.title) }, {
+                                        menu = false
+                                        Prefs.update(c) { it.withPrivacy(a.pkg, x) }
+                                    })
+                                }
+                            }
+                        }
+                    }
                     TextButton({
                         c.go(SystemSettings.ACTION_APP_NOTIFICATION_SETTINGS) {
                             putExtra(SystemSettings.EXTRA_APP_PACKAGE, a.pkg)
                         }
                     }) { Text("Вікно") }
-                    Switch(on, { toggleApp(c, a.pkg, it) })
                 }
             }
         }
     }
 }
 
-private fun toggleApp(c: Context, pkg: String, on: Boolean) =
-    Prefs.update(c) { it.copy(blocked = if (on) it.blocked - pkg else it.blocked + pkg) }
+@Composable
+private fun Entry(icon: Int, title: String, detail: String, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Icon(icon, MaterialTheme.colorScheme.primary, 24.dp)
+    Spacer(Modifier.width(16.dp))
+    Column(Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Hint(detail)
+    }
+    Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Один варіант із кількох. */
+@Composable
+private fun <T> Choice(options: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit) = Column {
+    options.forEach { (x, title) ->
+        Row(Modifier.fillMaxWidth().clickable { onChoose(x) }, verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(x == chosen, { onChoose(x) })
+            Text(title, Modifier.weight(1f))
+        }
+    }
+}
 
 @Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {

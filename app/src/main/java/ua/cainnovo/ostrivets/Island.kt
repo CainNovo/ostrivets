@@ -90,7 +90,9 @@ fun Island(camera: Camera) {
     val density = LocalDensity.current
     val screenPx = LocalContext.current.resources.displayMetrics.widthPixels
     val measure = remember(density) { PaintMeasure(density.density, density.fontScale) }
-    val geometry = Geometry(s, camera, density.density, density.fontScale, screenPx, status, measure, around.alarm, ui.second != null)
+    fun geometryFor(x: Ui) =
+        geometryOf(x, s, camera, density.density, density.fontScale, screenPx, status, measure, around)
+    val geometry = geometryFor(ui)
     val rows = Status.panelRows(s, status)
     val event = ui.event
     val wave = waveColorOf((event as? MusicEvent)?.art)
@@ -174,27 +176,37 @@ fun Island(camera: Camera) {
             }
             // Нова подія проступає, поки стара гасне. Оновлення тієї самої події не анімуються.
             AnimatedContent(
-                event,
-                Modifier.align(Alignment.TopCenter).wrapContentSize(Alignment.TopCenter, unbounded = true),
+                ui,
+                Modifier.align(Alignment.TopStart).wrapContentSize(Alignment.TopStart, unbounded = true),
                 transitionSpec = {
                     (fadeIn(tween(200, 70)) + scaleIn(tween(260, 70), 0.9f)) togetherWith fadeOut(tween(110)) using null
                 },
-                contentAlignment = Alignment.TopCenter,
+                contentAlignment = Alignment.TopStart,
                 label = "content",
-                contentKey = { it?.id },
-            ) { e ->
+                contentKey = { it.event?.id },
+            ) { x ->
+                val e = x.event
                 if (e != null) {
+                    val g = geometryFor(x)
+                    val pill = g.pill(e)
                     val alpha = if (e == StatusEvent) 1f else (1 - p * 2.5f).coerceAtLeast(0f)
-                    // Вміст одразу має кінцеву ширину, щоб текст не перестрибував, поки острівець росте.
-                    Box(Modifier.size(lerp(geometry.pill(e).width.dp, full.width.dp, p), strip).alpha(alpha)) {
-                        Compact(e, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), geometry.lines, around.alert, geometry.badgeLeft(e))
+                    // Вміст стоїть відносно камери й одразу має кінцеву ширину, щоб не перестрибував, поки острівець росте.
+                    val left = lerp(pill.left.dp, full.left.dp, p) - (center - w / 2)
+                    val (l0, r0) = g.sides(pill, Geometry.EDGE)
+                    val (l1, r1) = g.sides(full, 22f)
+                    val sides = l0 + (l1 - l0) * p to r0 + (r1 - r0) * p
+                    Box(Modifier.offset(x = left).size(lerp(pill.width.dp, full.width.dp, p), strip).alpha(alpha)) {
+                        Compact(
+                            e, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), g.lines,
+                            around.alert.takeIf { x.badge(s, around) }, g.badgeLeft(e), sides,
+                        )
                     }
                 }
             }
             if (event != null) {
                 val button = event is MusicEvent || event is LiveEvent && event.kind == LiveKind.CALL && event.hangUp != null
                 if (button && !ui.expanded) {
-                    PlayZone(Modifier.align(Alignment.TopEnd), minOf((pillW - cameraDp) / 2, 48.dp), strip)
+                    PlayZone(Modifier.align(Alignment.TopEnd), minOf((geometry.sides(target, 0f).second + Geometry.CAMERA_GAP / 2).dp, 48.dp), strip)
                 }
             }
             if (shown is NotesEvent && p > 0.001f) {
@@ -334,11 +346,11 @@ private fun rememberOpenApp(): () -> Unit {
 }
 
 @Composable
-private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, alert: Alert?, badgeLeft: Boolean) {
-    if (e is NotesEvent && e.notes.size == 1) return Compact(e.current, camera, s, padding, lines, alert, badgeLeft)
-    val badge = alert?.takeIf { it.active && e !is AmbientEvent }
+private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, alert: Alert?, badgeLeft: Boolean, sides: Pair<Float, Float>) {
+    if (e is NotesEvent && e.notes.size == 1) return Compact(e.current, camera, s, padding, lines, alert, badgeLeft, sides)
+    val badge = alert?.takeIf { it.active }
     Row(Modifier.fillMaxSize().padding(horizontal = padding), verticalAlignment = Alignment.CenterVertically) {
-        Half(Alignment.Start) {
+        Half(Alignment.Start, sides.first) {
             if (badge != null && badgeLeft) AlertSign(badge.state, CompactSize.BADGE.dp)
             when (e) {
                 is AmbientEvent -> e.data.weather?.let { w ->
@@ -351,7 +363,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                     Lines(e.title, Color.White, lines)
                 }
                 is BriefEvent -> {
-                    Icon(e.icon, Color(e.color), 18.dp)
+                    if (e.alert != null) AlertSign(e.alert, 20.dp) else Icon(e.icon, Color(e.color), 18.dp)
                     e.name?.let { Lines(it, Color.White, lines) }
                 }
                 is ChargingEvent -> {
@@ -377,7 +389,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
             }
         }
         Spacer(Modifier.width(camera + Geometry.CAMERA_GAP.dp))
-        Half(Alignment.End) {
+        Half(Alignment.End, sides.second) {
             if (badge != null && !badgeLeft) AlertSign(badge.state, CompactSize.BADGE.dp)
             when (e) {
                 is AmbientEvent -> e.data.alert?.let { a ->
@@ -389,7 +401,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                     if (e.artist.isNotBlank()) Lines(e.artist, Muted, lines, TextAlign.End)
                     PlayIcon(e.playing, 20.dp)
                 }
-                is BriefEvent -> Label(e.short, if (e.kind == BriefKind.LOW_BATTERY) Color(e.color) else Color.White)
+                is BriefEvent -> Label(e.short, if (e.kind == BriefKind.LOW_BATTERY || e.alert != null) Color(e.color) else Color.White)
                 is ChargingEvent -> Label("${e.percent}%", ChargeColor)
                 is LiveEvent -> when (e.kind) {
                     LiveKind.INCOMING -> Label("дзвонить", ChargeColor, 12.sp)
@@ -403,7 +415,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                 is TimerEvent -> Label(timerText(e), if (e.paused) Muted else TimerColor)
                 is NoteEvent -> {
                     val text = CompactSize.notePreview(e, s)
-                    if (text == null) Label(e.sender, Color.White) else Lines(text, Muted, lines)
+                    if (text == null) Label(CompactSize.noteName(e, s), Color.White) else Lines(text, Muted, lines)
                 }
             }
         }
@@ -411,8 +423,8 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
 }
 
 @Composable
-private fun RowScope.Half(side: Alignment.Horizontal, content: @Composable RowScope.() -> Unit) = Row(
-    Modifier.weight(1f),
+private fun RowScope.Half(side: Alignment.Horizontal, space: Float, content: @Composable RowScope.() -> Unit) = Row(
+    Modifier.weight(space),
     horizontalArrangement = Arrangement.spacedBy(6.dp, side),
     verticalAlignment = Alignment.CenterVertically,
     content = content,

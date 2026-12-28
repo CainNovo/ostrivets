@@ -5,8 +5,22 @@ import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** [second]: ще одна подія, стоїть кружечком поруч. */
-data class Ui(val event: Event? = null, val expanded: Boolean = false, val second: Event? = null)
+/**
+ * [second]: ще одна подія, стоїть кружечком поруч. [short]: подія зникне сама за кілька секунд.
+ * [idle]: подій немає, видно сповіщення зі шторки, погоду або статуси.
+ */
+data class Ui(
+    val event: Event? = null,
+    val expanded: Boolean = false,
+    val second: Event? = null,
+    val short: Boolean = false,
+    val idle: Boolean = false,
+) {
+    /** Чи стоїть поруч значок тривоги. */
+    fun badge(s: Settings, around: Ambient): Boolean =
+        around.alarm && event !is AmbientEvent && (event as? BriefEvent)?.kind != BriefKind.ALERT &&
+            (idle || s.badgeAlways)
+}
 
 /** Умови екрана. Острівець видно, лише коли [hiddenBecause] дорівнює null. */
 data class Env(
@@ -64,13 +78,14 @@ object Hub {
     private var timerDismissed: String? = null
     private var transient: Event? = null
 
-    /** Попередження про заряд, яке ще не вдалося показати. */
-    private val _lowBattery = MutableStateFlow(false)
-    val lowBattery: StateFlow<Boolean> = _lowBattery
+    /** Короткі події, які не можна загубити: чекають, доки острівець стане видимим. */
+    private val _waiting = MutableStateFlow<Set<BriefKind>>(emptySet())
+    val waiting: StateFlow<Set<BriefKind>> = _waiting
 
-    fun setLowBattery(waiting: Boolean) {
-        if (_lowBattery.value == waiting) return
-        _lowBattery.value = waiting
+    fun setWaiting(kind: BriefKind, on: Boolean) {
+        val next = if (on) _waiting.value + kind else _waiting.value - kind
+        if (next == _waiting.value) return
+        _waiting.value = next
         refresh()
     }
 
@@ -248,6 +263,8 @@ object Hub {
         probe?.invoke()
         if (_env.value.hiddenBecause(Prefs.now) != null) return false
         if (e is BriefEvent && _ui.value.expanded && _ui.value.event?.id != e.id) return false
+        // Кілька секунд, поки показано початок чи відбій тривоги, решта її не витісняє.
+        if ((transient as? BriefEvent)?.kind == BriefKind.ALERT && (e as? BriefEvent)?.kind != BriefKind.ALERT) return false
         // Панель статусів поступається подіям, решта розгорнутого не переривається.
         if (_ui.value.event.let { it == StatusEvent || it is AmbientEvent }) {
             _ui.value = _ui.value.copy(expanded = false)
@@ -331,7 +348,7 @@ object Hub {
             _reply.value = null
             handler.removeCallbacks(endTransient)
             transient = null
-            _pending.value = lasting.isNotEmpty() || idle != null || _lowBattery.value
+            _pending.value = lasting.isNotEmpty() || idle != null || _waiting.value.isNotEmpty()
             _ui.value = Ui()
             return
         }
@@ -345,9 +362,12 @@ object Hub {
         val event = order.firstOrNull() ?: idle
         // Кружечком стоїть лише те, що триває: дві короткі події поруч нічого не дають.
         val second = order.drop(1).firstOrNull { it in lasting }
-        _pending.value = event != null || _lowBattery.value
+        _pending.value = event != null || _waiting.value.isNotEmpty()
         val old = _ui.value
         if (!notesOpen || list.none { it.key == _reply.value }) _reply.value = null
-        _ui.value = Ui(event, old.expanded && event != null && event.id == old.event?.id, second)
+        _ui.value = Ui(
+            event, old.expanded && event != null && event.id == old.event?.id, second,
+            short = event != null && event === transient, idle = order.isEmpty(),
+        )
     }
 }

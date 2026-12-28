@@ -184,9 +184,8 @@ class IslandService : AccessibilityService() {
             val measure = PaintMeasure(density, fontScale)
             combine(Hub.ui, Prefs.flow, StatusWatcher.data, Widgets.state) { ui, settings, d, around ->
                 ui.event?.let { e ->
-                    val g = Geometry(
-                        settings, camera, density, fontScale, resources.displayMetrics.widthPixels, d, measure,
-                        around.alarm, ui.second != null,
+                    val g = geometryOf(
+                        ui, settings, camera, density, fontScale, resources.displayMetrics.widthPixels, d, measure, around,
                     )
                     if (ui.expanded) {
                         listOf(g.card(e, Status.panelRows(settings, d).size))

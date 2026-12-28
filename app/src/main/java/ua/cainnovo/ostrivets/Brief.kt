@@ -20,11 +20,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-enum class BriefKind { HEADPHONES, SOUND, LOW_BATTERY }
+enum class BriefKind { HEADPHONES, SOUND, LOW_BATTERY, ALERT }
 
-/** Коротка подія: навушники, режим звуку, низький заряд. */
+/** Коротка подія: навушники, режим звуку, низький заряд, початок і відбій тривоги. */
 data class BriefEvent(
     val kind: BriefKind,
     @param:DrawableRes val icon: Int,
@@ -37,6 +38,7 @@ data class BriefEvent(
     val detail: String,
     /** Bluetooth, а не дріт: від цього залежить, які налаштування відкривати. */
     val wireless: Boolean = false,
+    val alert: AlertState? = null,
 ) : Event {
     override val id get() = "brief:$kind"
 }
@@ -55,12 +57,36 @@ class LowBattery {
     }
 }
 
+/** Чи є про що повідомити: тривога почалася або скінчилася, а людина цього ще не бачила. */
+class AlertNews {
+    private var seen: Boolean? = null
+    private var now: Boolean? = null
+
+    /** «Немає даних» новиною не є, але й побачене не скидає. null: тривогу від'єднано. */
+    fun update(state: AlertState?): Boolean {
+        now = when (state) {
+            null, AlertState.UNKNOWN -> null
+            AlertState.CLEAR -> false
+            AlertState.RED, AlertState.YELLOW -> true
+        }
+        if (state == null) seen = null
+        // Спокій після запуску не новина, а тривога, що вже триває, новина.
+        if (seen == null && now == false) seen = false
+        return now != null && now != seen
+    }
+
+    fun shown() {
+        seen = now ?: seen
+    }
+}
+
 enum class SoundState { ON, VIBRATE, SILENT, DND }
 
 /** Стежить за навушниками, режимом звуку й зарядом. Нових дозволів не потребує. */
 class BriefWatcher(private val c: Context, private val scope: CoroutineScope) {
     private val audio = c.getSystemService(AudioManager::class.java)
     private val battery = LowBattery()
+    private val news = AlertNews()
     private var receiver: BroadcastReceiver? = null
 
     private val sound = MutableStateFlow(readSound())
@@ -107,16 +133,26 @@ class BriefWatcher(private val c: Context, private val scope: CoroutineScope) {
             }
         }
         scope.launch {
-            // Попередження про заряд не губиться: чекає, доки острівець стане видимим і вільним.
-            combine(Hub.lowBattery, Hub.env, Hub.ui, Prefs.flow) { low, env, ui, s ->
-                low && env.hiddenBecause(s) == null && !ui.expanded
+            // Тривога й заряд не губляться: чекають, доки острівець стане видимим і вільним.
+            combine(Hub.waiting, Hub.env, Hub.ui, Prefs.flow) { waiting, env, ui, s ->
+                waiting.isNotEmpty() && env.hiddenBecause(s) == null && !ui.expanded &&
+                    (ui.event as? LiveEvent)?.kind != LiveKind.INCOMING
             }.distinctUntilChanged().collectLatest { ready ->
                 if (!ready) return@collectLatest
                 delay(700)
-                val (percent, plugged) = readBattery() ?: return@collectLatest
-                val stale = plugged || percent > 20 || !Prefs.now.lowBattery
-                if (stale || Hub.showTransient(lowEvent(percent))) Hub.setLowBattery(false)
+                while (true) {
+                    val kind = ORDER.firstOrNull { it in Hub.waiting.value } ?: break
+                    val e = if (kind == BriefKind.ALERT) alertEvent() else lowEvent()
+                    if (e != null && !Hub.showTransient(e)) break
+                    if (e != null && kind == BriefKind.ALERT) news.shown()
+                    Hub.setWaiting(kind, false)
+                    if (e != null) delay(NEXT_MS)
+                }
             }
+        }
+        scope.launch {
+            Widgets.state.map { it.alert?.state }.distinctUntilChanged()
+                .collect { Hub.setWaiting(BriefKind.ALERT, news.update(it)) }
         }
     }
 
@@ -124,7 +160,7 @@ class BriefWatcher(private val c: Context, private val scope: CoroutineScope) {
         audio.unregisterAudioDeviceCallback(devices)
         receiver?.let { c.unregisterReceiver(it) }
         receiver = null
-        Hub.setLowBattery(false)
+        BriefKind.entries.forEach { Hub.setWaiting(it, false) }
     }
 
     private fun onHeadphones(d: AudioDeviceInfo) {
@@ -148,8 +184,8 @@ class BriefWatcher(private val c: Context, private val scope: CoroutineScope) {
 
     private fun onBattery(i: Intent) {
         val (percent, plugged) = parse(i)
-        if (battery.update(percent, plugged)) Hub.setLowBattery(Prefs.now.lowBattery)
-        else if (plugged) Hub.setLowBattery(false)
+        if (battery.update(percent, plugged)) Hub.setWaiting(BriefKind.LOW_BATTERY, Prefs.now.lowBattery)
+        else if (plugged) Hub.setWaiting(BriefKind.LOW_BATTERY, false)
     }
 
     private fun readBattery() = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let(::parse)
@@ -182,13 +218,39 @@ class BriefWatcher(private val c: Context, private val scope: CoroutineScope) {
         }
     }
 
-    private fun lowEvent(percent: Int) = BriefEvent(
-        BriefKind.LOW_BATTERY, R.drawable.ic_battery_low, if (percent <= 10) 0xFFF09595.toInt() else 0xFFEF9F27.toInt(),
-        "$percent%", title = "$percent%", detail = "Низький заряд",
-    )
+    /** null, якщо попереджати вже ні про що. */
+    private fun lowEvent(): BriefEvent? {
+        val (percent, plugged) = readBattery() ?: return null
+        if (plugged || percent > 20 || !Prefs.now.lowBattery) return null
+        return BriefEvent(
+            BriefKind.LOW_BATTERY, R.drawable.ic_battery_low,
+            if (percent <= 10) 0xFFF09595.toInt() else 0xFFEF9F27.toInt(),
+            "$percent%", title = "$percent%", detail = "Низький заряд",
+        )
+    }
+
+    private fun alertEvent(): BriefEvent? {
+        val a = Widgets.state.value.alert ?: return null
+        if (a.state == AlertState.UNKNOWN) return null
+        val (icon, color) = when (a.state) {
+            AlertState.RED -> R.drawable.ic_alert_red to 0xFFF09595
+            AlertState.YELLOW -> R.drawable.ic_alert_yellow to 0xFFFAC775
+            else -> R.drawable.ic_alert_clear to 0xFF97C459
+        }
+        return BriefEvent(
+            BriefKind.ALERT, icon, color.toInt(),
+            short = if (a.active) "Тривога" else "Відбій",
+            name = a.since,
+            title = if (a.active) "Повітряна тривога" else "Відбій тривоги",
+            detail = listOf(a.place, a.threat).filter { it.isNotBlank() }.joinToString(" · "),
+            alert = a.state,
+        )
+    }
 
     private companion object {
         const val REPEAT_MS = 10_000L
+        const val NEXT_MS = 5_500L
+        val ORDER = listOf(BriefKind.ALERT, BriefKind.LOW_BATTERY)
         val WIRELESS = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET)
         val WIRED = setOf(
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET,

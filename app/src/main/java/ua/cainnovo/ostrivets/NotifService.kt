@@ -252,6 +252,7 @@ class NotifService : NotificationListenerService() {
             actions = actions(n),
             photo = photo(n),
             color = color(sbn.packageName, icon(sbn)),
+            app = appName(sbn.packageName),
         )
     }
 

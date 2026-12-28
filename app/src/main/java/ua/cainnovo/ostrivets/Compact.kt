@@ -35,7 +35,7 @@ class CompactSize(
         val (left, right) = content(e)
         val extra = BADGE + GAP
         return when {
-            !badge || e is AmbientEvent -> left to right
+            !badge -> left to right
             left <= right -> left + extra to right
             else -> left to right + extra
         }
@@ -74,7 +74,7 @@ class CompactSize(
         is NoteEvent -> {
             val text = notePreview(e, s)
             if (text == null) {
-                ICON to m.width(e.sender, 13f)
+                ICON to m.width(noteName(e, s), 13f)
             } else {
                 // Довге повідомлення не розтягує острівець, коли ліворуч нічим зайняти місце.
                 val left = ICON + GAP + block(e.sender)
@@ -122,6 +122,11 @@ class CompactSize(
 
         /** Початок повідомлення для правої половини або null, якщо показувати лише відправника. */
         fun notePreview(e: NoteEvent, s: Settings): String? =
-            e.text.replace(Regex("\\s+"), " ").trim().take(90).takeIf { s.compactText && it.isNotEmpty() }
+            e.text.replace(Regex("\\s+"), " ").trim().take(90)
+                .takeIf { s.compactText && it.isNotEmpty() && s.privacy(e.pkg) == Privacy.FULL }
+
+        /** Відправник або, якщо його приховано, лише назва застосунку. */
+        fun noteName(e: NoteEvent, s: Settings): String =
+            if (s.privacy(e.pkg) == Privacy.APP_ONLY) e.app.ifBlank { "Сповіщення" } else e.sender
     }
 }

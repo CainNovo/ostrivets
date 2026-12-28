@@ -237,7 +237,7 @@ private fun ChargingCard(e: ChargingEvent) = Row(
 private fun BriefCard(e: BriefEvent) = Column {
     val text = LocalDensity.current.fontScale.coerceAtLeast(1f)
     Row(Modifier.fillMaxWidth().height((58 * text).dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(e.icon, Color.White, 36.dp)
+        if (e.alert != null) AlertSign(e.alert, 40.dp, big = true) else Icon(e.icon, Color.White, 36.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Label(e.title, Color.White, 20.sp)
