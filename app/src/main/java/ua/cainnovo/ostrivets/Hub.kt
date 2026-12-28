@@ -10,6 +10,7 @@ data class Ui(val event: Event? = null, val expanded: Boolean = false)
 /** Умови екрана. Острівець видно, лише коли [hiddenBecause] дорівнює null. */
 data class Env(
     val running: Boolean = false,
+    val screenOn: Boolean = false,
     val locked: Boolean = false,
     val landscape: Boolean = false,
     val fullscreen: Boolean = false,
@@ -37,6 +38,13 @@ object Hub {
     val ui: StateFlow<Ui> = _ui
     private val _env = MutableStateFlow(Env())
     val env: StateFlow<Env> = _env
+    private val _pending = MutableStateFlow(false)
+
+    /** Є подія для показу, навіть якщо зараз острівець схований. */
+    val pending: StateFlow<Boolean> = _pending
+
+    /** Служба ставить сюди перевірку блокування й повного екрана. */
+    var probe: (() -> Unit)? = null
 
     /** Дані останнього сповіщення годинника, лише в пам'яті: для перевірки таймера. */
     val timerDiagnostics = MutableStateFlow<String?>(null)
@@ -104,6 +112,7 @@ object Hub {
 
     /** Показує подію на кілька секунд. Коли острівець схований або розгорнутий, подію пропускаємо. */
     fun showTransient(e: Event) {
+        probe?.invoke()
         if (_env.value.hiddenBecause(Prefs.now) != null) return
         if (_ui.value.expanded && _ui.value.event?.id != e.id) return
         transient = e
@@ -148,15 +157,17 @@ object Hub {
 
     fun refresh() {
         val s = Prefs.now
+        val lasting = timer?.takeIf { s.timer && it.key != timerDismissed }
+            ?: music?.takeIf { s.music && musicShown && !musicDismissed }
         if (_env.value.hiddenBecause(s) != null) {
             handler.removeCallbacks(endTransient)
             transient = null
+            _pending.value = lasting != null
             _ui.value = Ui()
             return
         }
-        val event = transient
-            ?: timer?.takeIf { s.timer && it.key != timerDismissed }
-            ?: music?.takeIf { s.music && musicShown && !musicDismissed }
+        val event = transient ?: lasting
+        _pending.value = event != null
         val old = _ui.value
         _ui.value = Ui(event, old.expanded && event != null && event.id == old.event?.id)
     }

@@ -60,12 +60,17 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     private var access by mutableStateOf(Access())
+    private var watching: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,6 +92,18 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         access = Access.read(this)
+        // Поки налаштування відкриті, напис угорі має показувати справжній стан.
+        watching = lifecycleScope.launch {
+            while (true) {
+                Hub.probe?.invoke()
+                delay(1_000)
+            }
+        }
+    }
+
+    override fun onPause() {
+        watching?.cancel()
+        super.onPause()
     }
 }
 

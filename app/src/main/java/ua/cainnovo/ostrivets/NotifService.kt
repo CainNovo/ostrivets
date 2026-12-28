@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.graphics.drawable.toBitmap
@@ -11,6 +12,7 @@ import androidx.core.graphics.drawable.toBitmap
 class NotifService : NotificationListenerService() {
     private var media: MediaWatcher? = null
     private val seen = mutableSetOf<String>()
+    private val watches = mutableMapOf<String, TimerWatch>()
 
     override fun onListenerConnected() {
         Prefs.load(this)
@@ -50,6 +52,7 @@ class NotifService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         seen -= sbn.key
+        watches -= sbn.key
         Hub.removeTimer(sbn.key)
         Hub.removeNote(sbn.key)
     }
@@ -103,7 +106,7 @@ class NotifService : NotificationListenerService() {
         sbn.notification.smallIcon.loadDrawable(this)!!.toBitmap(96, 96)
     }.getOrNull()
 
-    /** Повертає true, якщо це сповіщення таймера. */
+    /** Повертає true, якщо це сповіщення таймера і його час вдалося прочитати. */
     private fun handleClock(sbn: StatusBarNotification): Boolean {
         val n = sbn.notification
         val x = n.extras
@@ -113,32 +116,55 @@ class NotifService : NotificationListenerService() {
         ).mapNotNull { x.getCharSequence(it)?.toString() }
         val chronometer = x.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)
         val countDown = x.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN)
-        val clock = texts.firstNotNullOfOrNull { Format.findClock(it) }
         val channel = n.channelId.orEmpty()
 
-        Hub.timerDiagnostics.value = buildString {
-            appendLine("pkg=${sbn.packageName} ongoing=${sbn.isOngoing}")
-            appendLine("channel=$channel category=${n.category}")
-            appendLine("chronometer=$chronometer countDown=$countDown")
-            appendLine("when-now=${n.`when` - System.currentTimeMillis()}")
-            appendLine("texts=$texts")
-            appendLine("actions=${n.actions?.map { it.title }}")
-            append("extras=${x.keySet().sorted()}")
-        }
-
-        val looksLikeTimer = countDown ||
+        val isTimer = countDown ||
             channel.contains("timer", ignoreCase = true) ||
             texts.any { it.contains("таймер", true) || it.contains("timer", true) }
-        if (!sbn.isOngoing || !looksLikeTimer || n.category == Notification.CATEGORY_ALARM) return false
+        if (!sbn.isOngoing || !isTimer || n.category == Notification.CATEGORY_ALARM) return false
 
-        val endAt = n.`when`.takeIf { chronometer && countDown && it > System.currentTimeMillis() }
-        if (endAt == null && clock == null) return false
+        val watch = watches.getOrPut(sbn.key) { TimerWatch() }
+        watch.posted()
+
+        val now = System.currentTimeMillis()
+        val short = x.getCharSequence(SHORT_CRITICAL_TEXT)?.toString()
+        var endAt = n.`when`.takeIf { chronometer && countDown && it > now }
+        var clock = Format.exactClock(short) ?: texts.firstNotNullOfOrNull { Format.exactClock(it) }
+
+        // Розмітку розбираємо, коли часу немає деінде, і на перших оновленнях для перевірки.
+        if (endAt == null && clock == null || watch.count <= 3) {
+            val scan = TimerViews.scan(this, n)
+            watch.views = scan.report
+            if (endAt == null && clock == null) {
+                endAt = scan.endAt
+                clock = scan.clock
+            }
+        }
+        // Текст показуємо, лише коли він справді змінюється: інакше цифри в острівці застигли б.
+        val liveClock = watch.live(clock)
+
+        Hub.timerDiagnostics.value = buildString {
+            appendLine("v${BuildConfig.VERSION_NAME} pkg=${sbn.packageName} channel=$channel")
+            appendLine("updates=${watch.count} lastGapMs=${watch.lastGap}")
+            appendLine("chronometer=$chronometer countDown=$countDown when-now=${n.`when` - now}")
+            appendLine("shortCriticalText=$short")
+            appendLine("texts=$texts")
+            appendLine("actions=${n.actions?.map { it.title }}")
+            appendLine("found: endIn=${endAt?.minus(now)} clock=$clock live=${liveClock != null}")
+            appendLine("extras=${x.keySet().sorted()}")
+            append(watch.views)
+        }
+
+        if (endAt == null && liveClock == null) {
+            Hub.removeTimer(sbn.key)
+            return false
+        }
         Hub.setTimer(
             TimerEvent(
                 key = sbn.key,
                 pkg = sbn.packageName,
                 endAt = endAt,
-                text = clock,
+                text = liveClock,
                 actions = n.actions.orEmpty()
                     .filter { it.actionIntent != null && !it.title.isNullOrBlank() }
                     .take(2)
@@ -149,7 +175,35 @@ class NotifService : NotificationListenerService() {
         return true
     }
 
+    /** Як оновлюється сповіщення одного таймера. */
+    private class TimerWatch {
+        var count = 0
+            private set
+        var lastGap = 0L
+            private set
+        var views = ""
+        private var lastAt = 0L
+        private var firstClock: String? = null
+        private var isLive = false
+
+        fun posted() {
+            val t = SystemClock.elapsedRealtime()
+            if (count > 0) lastGap = t - lastAt
+            lastAt = t
+            count++
+        }
+
+        fun live(clock: String?): String? {
+            if (clock == null) return null
+            if (firstClock == null) firstClock = clock
+            if (clock != firstClock) isLive = true
+            return clock.takeIf { isLive }
+        }
+    }
+
     companion object {
+        /** Notification.EXTRA_SHORT_CRITICAL_TEXT, з'явився в Android 16. */
+        private const val SHORT_CRITICAL_TEXT = "android.shortCriticalText"
         private val CLOCKS = setOf("com.sec.android.app.clockpackage", "com.google.android.deskclock")
         private var instance: NotifService? = null
 

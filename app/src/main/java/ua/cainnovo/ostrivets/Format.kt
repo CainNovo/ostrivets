@@ -6,6 +6,11 @@ object Format {
     /** Шукає в тексті час на зразок 4:32 або 1:04:32. */
     fun findClock(text: String?): String? = text?.let { clock.find(it)?.value }
 
+    private val onlyClock = Regex("""(?:\d{1,2}:)?\d{1,2}:\d{2}""")
+
+    /** Час, лише якщо в тексті немає нічого іншого: «о 07:20» — це не залишок таймера. */
+    fun exactClock(text: String?): String? = text?.trim()?.takeIf { onlyClock.matches(it) }
+
     /** Залишок таймера: 272000 -> 4:32. */
     fun countdown(ms: Long): String {
         val s = (ms.coerceAtLeast(0) + 999) / 1000

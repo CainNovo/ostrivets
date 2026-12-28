@@ -35,6 +35,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** Малює острівець поверх рядка стану. Вміст екрана не читає (canRetrieveWindowContent=false). */
@@ -43,7 +44,6 @@ class IslandService : AccessibilityService() {
     private var scope: CoroutineScope? = null
     private var owner: OverlayOwner? = null
     private var root: FrameLayout? = null
-    private var sensor: View? = null
     private var receiver: BroadcastReceiver? = null
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -53,12 +53,19 @@ class IslandService : AccessibilityService() {
         tearDown()
         Prefs.load(this)
         wm = getSystemService(WindowManager::class.java)
-        addSensor()
         addIsland()
         listen()
         Hub.setEnv {
-            Env(running = true, locked = isLocked(), landscape = isLandscape(resources.configuration))
+            Env(
+                running = true,
+                screenOn = getSystemService(PowerManager::class.java).isInteractive,
+                locked = isLocked(),
+                landscape = isLandscape(resources.configuration),
+                fullscreen = isFullscreen(),
+            )
         }
+        Hub.probe = ::probe
+        scope?.let { watchScreen(it) }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -94,21 +101,31 @@ class IslandService : AccessibilityService() {
         setFitInsetsTypes(0)
     }
 
-    /** Невидиме вікно завширшки 1 px: повідомляє, чи сховано рядок стану (повний екран). */
-    private fun addSensor() {
-        val v = View(this)
-        v.setOnApplyWindowInsetsListener { _, insets ->
-            Hub.setEnv { it.copy(fullscreen = !insets.isVisible(WindowInsets.Type.statusBars())) }
-            insets
+    /**
+     * Чи сховано рядок стану. Питаємо систему про стан екрана загалом: вікну, що лежить вище
+     * за рядок стану (як острівець), Android про нього не повідомляє.
+     */
+    private fun isFullscreen() = runCatching {
+        !wm.currentWindowMetrics.windowInsets.isVisible(WindowInsets.Type.statusBars())
+    }.getOrDefault(false)
+
+    private fun probe() {
+        val locked = isLocked()
+        val fullscreen = isFullscreen()
+        Hub.setEnv { it.copy(locked = locked, fullscreen = fullscreen) }
+    }
+
+    /** Раз на секунду, поки екран увімкнено і є що показувати або чекаємо на розблокування. */
+    private fun watchScreen(scope: CoroutineScope) = scope.launch {
+        combine(Hub.env, Hub.pending, Prefs.flow) { env, pending, s ->
+            env.running && env.screenOn &&
+                (env.locked || pending && !env.landscape && s.hideFullscreen)
+        }.distinctUntilChanged().collectLatest { needed ->
+            while (needed) {
+                probe()
+                delay(1_000)
+            }
         }
-        wm.addView(
-            v,
-            params(
-                1, WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-            ).apply { title = "OstrivetsSensor" },
-        )
-        sensor = v
     }
 
     private fun addIsland() {
@@ -177,8 +194,8 @@ class IslandService : AccessibilityService() {
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
                 when (i.action) {
-                    Intent.ACTION_SCREEN_OFF -> Hub.setEnv { it.copy(locked = true) }
-                    Intent.ACTION_SCREEN_ON -> Hub.setEnv { it.copy(locked = isLocked()) }
+                    Intent.ACTION_SCREEN_OFF -> Hub.setEnv { it.copy(screenOn = false, locked = true) }
+                    Intent.ACTION_SCREEN_ON -> Hub.setEnv { it.copy(screenOn = true, locked = isLocked()) }
                     Intent.ACTION_USER_PRESENT -> Hub.setEnv { it.copy(locked = false) }
                     Intent.ACTION_POWER_CONNECTED -> showCharging()
                 }
@@ -192,7 +209,9 @@ class IslandService : AccessibilityService() {
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_POWER_CONNECTED)
             },
-            Context.RECEIVER_NOT_EXPORTED,
+            // USER_PRESENT надсилає «Інтерфейс системи», а не ядро, тож NOT_EXPORTED його відкидає.
+            // Усі ці сигнали захищені: сторонній застосунок надіслати їх не може.
+            Context.RECEIVER_EXPORTED,
         )
         receiver = r
     }
@@ -214,6 +233,7 @@ class IslandService : AccessibilityService() {
     }
 
     private fun tearDown() {
+        Hub.probe = null
         Hub.setEnv { Env() }
         scope?.cancel()
         scope = null
@@ -223,8 +243,6 @@ class IslandService : AccessibilityService() {
         owner = null
         root?.let { wm.removeViewImmediate(it) }
         root = null
-        sensor?.let { wm.removeViewImmediate(it) }
-        sensor = null
     }
 
     private companion object {

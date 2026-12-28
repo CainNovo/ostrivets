@@ -19,6 +19,13 @@ class FormatTest {
         assertNull(Format.findClock(null))
     }
 
+    @Test fun exactClock() {
+        assertEquals("4:59", Format.exactClock(" 4:59 "))
+        assertEquals("1:04:32", Format.exactClock("1:04:32"))
+        assertNull(Format.exactClock("Закінчиться о 07:20"))
+        assertNull(Format.exactClock(null))
+    }
+
     @Test fun duration() {
         assertEquals("38 хв", Format.duration(38 * 60_000L))
         assertEquals("1 год 38 хв", Format.duration(98 * 60_000L))
