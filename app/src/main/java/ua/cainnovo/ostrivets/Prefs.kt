@@ -21,6 +21,12 @@ data class Settings(
     val right: List<Status> = listOf(Status.MOBILE, Status.BATTERY),
     /** Що дозволено показувати в розгорнутій панелі. */
     val panel: Set<Status> = Status.forPanel.toSet(),
+    /** Кнопки панелі швидких дій. */
+    val actions: Set<QuickAction> = QuickAction.entries.toSet(),
+    /** Гортання острівця вбік повертає в попередній застосунок. */
+    val swipeApps: Boolean = true,
+    /** Застосунки з особливим правилом. */
+    val rules: Map<String, Rule> = emptyMap(),
     /** Застосунки, чиї сповіщення не показувати. */
     val blocked: Set<String> = emptySet(),
     /** Показувати початок повідомлення, поки острівець компактний. */
@@ -57,6 +63,11 @@ object Prefs {
             left = p.getString("left", null)?.let(Status::parse) ?: d.left,
             right = p.getString("right", null)?.let(Status::parse) ?: d.right,
             panel = p.getString("panel", null)?.let { Status.parse(it).toSet() } ?: d.panel,
+            actions = p.getStringSet("actions", null)
+                ?.let { set -> QuickAction.entries.filter { it.name in set }.toSet() } ?: d.actions,
+            swipeApps = p.getBoolean("swipeApps", d.swipeApps),
+            rules = Rule.entries.filter { it != Rule.NORMAL }
+                .flatMap { r -> p.getStringSet("rule_${r.name}", emptySet())!!.map { it to r } }.toMap(),
             blocked = p.getStringSet("blocked", emptySet())!!.toSet(),
             compactText = p.getBoolean("compactText", d.compactText),
             widthDp = p.getInt("width", d.widthDp),
@@ -82,6 +93,11 @@ object Prefs {
             putString("left", Status.save(s.left))
             putString("right", Status.save(s.right))
             putString("panel", Status.save(s.panel.toList()))
+            putStringSet("actions", s.actions.map { it.name }.toSet())
+            putBoolean("swipeApps", s.swipeApps)
+            Rule.entries.filter { it != Rule.NORMAL }.forEach { r ->
+                putStringSet("rule_${r.name}", s.rules.filterValues { it == r }.keys)
+            }
             putStringSet("blocked", s.blocked)
             putBoolean("compactText", s.compactText)
             putInt("width", s.widthDp)

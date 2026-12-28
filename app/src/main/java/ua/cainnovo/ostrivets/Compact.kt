@@ -51,6 +51,7 @@ class CompactSize(
             (if (w == null) 0f else ICON + GAP + m.width(w.temp ?: "—", 13f)) to
                 if (a == null) 0f else ICON + if (a.since == null) 0f else GAP + m.width("00:00", 12f)
         }
+        QuickEvent -> 0f to 0f
         is LiveEvent -> when (e.kind) {
             LiveKind.INCOMING -> ICON + GAP + block(e.title) to m.width("дзвонить", 12f)
             LiveKind.CALL -> ICON + GAP + (if (e.startedAt == null) block(e.title) else m.width("00:00", 13f)) to ICON

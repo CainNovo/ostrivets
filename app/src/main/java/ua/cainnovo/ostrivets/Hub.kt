@@ -1,5 +1,6 @@
 package ua.cainnovo.ostrivets
 
+import android.accessibilityservice.AccessibilityService
 import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,9 +16,12 @@ data class Env(
     val locked: Boolean = false,
     val landscape: Boolean = false,
     val fullscreen: Boolean = false,
+    /** Острівець на мить сховано, щоб не потрапив у знімок екрана. */
+    val shooting: Boolean = false,
 ) {
     fun hiddenBecause(s: Settings): String? = when {
         !running -> "службу не ввімкнено"
+        shooting -> "знімок екрана"
         locked -> "екран заблоковано"
         landscape -> "горизонтальне положення"
         fullscreen && s.hideFullscreen -> "повноекранний режим"
@@ -63,6 +67,12 @@ object Hub {
     private var timer: TimerEvent? = null
     private var timerDismissed: String? = null
     private var transient: Event? = null
+
+    /** Відкрито панель швидких дій. */
+    private var quick = false
+
+    /** Системні дії служби: знімок, розділений екран, блокування. */
+    var perform: ((Int) -> Unit)? = null
     private val live = linkedMapOf<String, LiveEvent>()
     private val liveDismissed = mutableSetOf<String>()
 
@@ -137,7 +147,31 @@ object Hub {
         refresh()
     }
 
+    fun openQuick() {
+        if (_ui.value.event == null || _ui.value.expanded) return
+        handler.removeCallbacks(endTransient)
+        transient = null
+        quick = true
+        refresh()
+        if (_ui.value.event == QuickEvent) _ui.value = _ui.value.copy(expanded = true)
+    }
+
+    fun global(action: Int) {
+        collapse()
+        handler.postDelayed({ perform?.invoke(action) }, 350)
+    }
+
+    fun screenshot() {
+        collapse()
+        setEnv { it.copy(shooting = true) }
+        handler.postDelayed({ perform?.invoke(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT) }, 750)
+        handler.postDelayed({ setEnv { it.copy(shooting = false) } }, 1_600)
+    }
+
+    private fun rule(s: Settings) = s.rules[Apps.current.value] ?: Rule.NORMAL
+
     fun setLive(e: LiveEvent) {
+        if (e.kind == LiveKind.INCOMING) quick = false
         val old = live.put(e.key, e)
         if (old == null) chosen = null
         val shown = _ui.value
@@ -235,7 +269,7 @@ object Hub {
     /** Показує подію на кілька секунд. Коли острівець схований або розгорнутий, подію пропускаємо. */
     fun showTransient(e: Event) {
         probe?.invoke()
-        if (_env.value.hiddenBecause(Prefs.now) != null) return
+        if (_env.value.hiddenBecause(Prefs.now) != null || rule(Prefs.now) != Rule.NORMAL) return
         // Панель статусів поступається подіям, решта розгорнутого не переривається.
         if (_ui.value.event.let { it == StatusEvent || it is AmbientEvent }) {
             _ui.value = _ui.value.copy(expanded = false)
@@ -283,13 +317,14 @@ object Hub {
         _ui.value = _ui.value.copy(expanded = false)
         transient = null
         notesOpen = false
+        quick = false
         refresh()
     }
 
     fun swipeUp() {
         if (_ui.value.expanded) return collapse()
         when (val e = _ui.value.event) {
-            null, StatusEvent, is AmbientEvent -> return
+            null, StatusEvent, QuickEvent, is AmbientEvent -> return
             is MusicEvent, is TimerEvent -> dismiss(e)
             is LiveEvent -> if (e === transient) transient = null else dismiss(e)
             is NotesEvent -> notesDismissed = true
@@ -303,11 +338,21 @@ object Hub {
 
     fun refresh() {
         val s = Prefs.now
-        val lasting = lasting(s)
+        val rule = rule(s)
+        val lasting = lasting(s).filter { e ->
+            when (rule) {
+                Rule.NORMAL -> true
+                Rule.IMPORTANT -> e is TimerEvent || e is LiveEvent && LiveText.rank(e) <= 2
+                // Вхідний дзвінок видно завжди: спливні вікна телефона можуть бути вимкнені.
+                Rule.HIDE -> (e as? LiveEvent)?.kind == LiveKind.INCOMING
+            }
+        }
         val list = shownNotes(s)
         val around = Widgets.state.value
         val ambient = AmbientEvent(around).takeIf { around.connected }
-        val idle = when (s.idle) {
+        val idle = if (rule != Rule.NORMAL) {
+            AmbientEvent(Ambient(alert = around.alert)).takeIf { around.alarm }
+        } else when (s.idle) {
             Idle.STATUS -> StatusEvent
             Idle.NOTES -> if (list.isEmpty() || notesDismissed) ambient else NotesEvent(list, viewed)
             // Тривогу видно навіть тоді, коли решту вимкнено.
@@ -315,6 +360,7 @@ object Hub {
         }
         if (_env.value.hiddenBecause(s) != null) {
             notesOpen = false
+            quick = false
             _reply.value = null
             handler.removeCallbacks(endTransient)
             transient = null
@@ -326,6 +372,7 @@ object Hub {
         val incoming = lasting.find { (it as? LiveEvent)?.kind == LiveKind.INCOMING }
         val order = listOfNotNull(
             incoming,
+            if (quick) QuickEvent else null,
             transient,
             if (notesOpen) NotesEvent(list, viewed) else null,
         ) + (lasting - setOfNotNull(incoming))

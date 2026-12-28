@@ -182,6 +182,22 @@ class FormatTest {
         assertEquals(180f, pill.left + pill.width / 2, 0.01f)
     }
 
+    @Test fun appHistory() {
+        val h = AppHistory()
+        assertNull(h.previous())
+        h.opened("a", false)
+        assertNull(h.previous())
+        h.opened("home", true)
+        assertEquals("a", h.previous())
+        h.opened("b", false)
+        assertEquals("a", h.previous())
+        // Гортання туди й назад.
+        h.opened("a", false)
+        assertEquals("b", h.previous())
+        h.opened("a", false)
+        assertEquals("b", h.previous())
+    }
+
     @Test fun position() {
         val m = MusicEvent("p", "t", "a", null, true, durationMs = 10_000, positionMs = 2_000, positionTime = 100)
         assertEquals(5_000L, m.positionAt(3_100))

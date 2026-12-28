@@ -23,7 +23,7 @@ object Opener {
 
     fun open(c: Context, e: Event) {
         when (e) {
-            StatusEvent, is AmbientEvent -> start(c, Intent(c, MainActivity::class.java))
+            QuickEvent, StatusEvent, is AmbientEvent -> start(c, Intent(c, MainActivity::class.java))
             is MusicEvent -> MediaWatcher.current?.sessionActivity
                 ?.let { send(c, it) }.orLaunch(c, e.pkg)
             is TimerEvent -> e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
