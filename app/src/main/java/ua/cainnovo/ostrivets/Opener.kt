@@ -3,10 +3,13 @@ package ua.cainnovo.ostrivets
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.app.RemoteInput
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.CalendarContract
 import android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS
 import android.provider.Settings.ACTION_BLUETOOTH_SETTINGS
 import android.provider.Settings.ACTION_SOUND_SETTINGS
@@ -44,6 +47,12 @@ object Opener {
                     }
                 ),
             )
+            is MeetingEvent -> start(
+                c,
+                Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, e.eventId))
+                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin)
+                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end),
+            )
             is NoteEvent -> openNote(c, e)
             is LiveEvent -> e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
             is NotesEvent -> {
@@ -56,6 +65,11 @@ object Opener {
         }
         if (Hub.ui.value.expanded) Hub.collapse()
         else if (e is NoteEvent || e is ChargingEvent || e is BriefEvent) Hub.swipeUp()
+    }
+
+    fun join(c: Context, link: String) {
+        start(c, Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+        Hub.collapse()
     }
 
     fun powerSaving(c: Context) {

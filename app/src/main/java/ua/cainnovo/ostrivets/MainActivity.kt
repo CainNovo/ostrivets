@@ -1,5 +1,6 @@
 package ua.cainnovo.ostrivets
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.appwidget.AppWidgetManager
@@ -15,8 +16,10 @@ import android.provider.Settings as SystemSettings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -201,6 +204,8 @@ data class Access(
     val notifications: Boolean = false,
     val accessibility: Boolean = false,
     val battery: Boolean = false,
+    /** Потрібен лише для календаря, тому в загальний список не входить. */
+    val calendar: Boolean = false,
 ) {
     val all get() = notifications && accessibility && battery
 
@@ -216,6 +221,7 @@ data class Access(
                 accessibility = enabled,
                 battery = c.getSystemService(PowerManager::class.java)
                     .isIgnoringBatteryOptimizations(c.packageName),
+                calendar = Meetings.granted(c),
             )
         }
     }
@@ -308,7 +314,7 @@ private fun MainScreen(
                 } else Permissions(access)
                 Card(Modifier.fillMaxWidth()) {
                     Entry(R.drawable.ic_bell, "Сповіщення", "Застосунки, приватність") { open(Page.NOTES) }
-                    Entry(R.drawable.ic_bolt, "Події", "Музика, таймер, навушники, заряд") { open(Page.EVENTS) }
+                    Entry(R.drawable.ic_bolt, "Події", "Музика, таймер, календар, заряд") { open(Page.EVENTS) }
                     Entry(R.drawable.ic_cloud, "Коли немає подій", "Погода й тривога, статуси") { open(Page.IDLE) }
                     Entry(R.drawable.ic_tune, "Вигляд", "Ширина, положення, вібрація") { open(Page.LOOK) }
                     Entry(R.drawable.ic_info, "Діагностика", "Перевірки, версія ${BuildConfig.VERSION_NAME}") { open(Page.CHECK) }
@@ -335,6 +341,7 @@ private fun MainScreen(
             Toggle("Низький заряд", s.lowBattery) { v -> set { it.copy(lowBattery = v) } }
             Hint("Живі події: дзвінки, навігація, завантаження та інше, що триває.")
         }
+                CalendarSection(access)
             }
             Page.IDLE -> {
         Section("Коли немає подій") {
@@ -643,6 +650,58 @@ private fun AppsScreen(back: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CalendarSection(access: Access) {
+    val c = LocalContext.current
+    val s by Prefs.flow.collectAsState()
+    var refused by rememberSaveable { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        refused = !ok
+        if (ok) Prefs.update(c) { it.copy(calendar = true) }
+    }
+    fun set(change: (Settings) -> Settings) = Prefs.update(c, change)
+    val on = s.calendar && access.calendar
+    Section("Календар") {
+        Toggle("Показувати події календаря", on) { v ->
+            if (v && !Meetings.granted(c)) ask.launch(Manifest.permission.READ_CALENDAR)
+            else set { it.copy(calendar = v) }
+        }
+        if (refused && !access.calendar) {
+            Hint("Без дозволу «Календар» подій не видно. Надати його можна у відомостях про застосунок.")
+            TextButton({
+                c.go(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null))
+            }) { Text("Відомості про застосунок") }
+        }
+        if (on) {
+            Text("За скільки хвилин")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(5, 10, 15, 30).forEach { n ->
+                    FilterChip(s.calendarLead == n, { set { it.copy(calendarLead = n) } }, { Text("$n") })
+                }
+            }
+            Toggle("Приховати назву в компактному", s.calendarNoName) { v -> set { it.copy(calendarNoName = v) } }
+            val list by produceState<List<Pair<String, String>>?>(null) {
+                value = withContext(Dispatchers.IO) { Meetings.calendars(c) }
+            }
+            list?.let { all ->
+                Text("З яких календарів")
+                if (all.isEmpty()) Hint("На телефоні немає видимих календарів.")
+                all.forEach { (id, name) ->
+                    Toggle(name, id !in s.calendarsHidden) { v ->
+                        set { it.copy(calendarsHidden = if (v) it.calendarsHidden - id else it.calendarsHidden + id) }
+                    }
+                }
+            }
+        }
+        Hint(
+            "Подія стоїть у неактивному острівці й зникає через 5 хвилин після початку. Події на весь день і " +
+                "відхилені не показуються. Якщо вона дублюється, вибери для календаря «Не показувати» " +
+                "в «Застосунки й приватність»."
+        )
     }
 }
 

@@ -63,6 +63,7 @@ class CompactSize(
         is MusicEvent -> ICON + GAP + block(e.title) to
             ICON + if (e.artist.isBlank()) 0f else GAP + block(e.artist)
         is BriefEvent -> ICON + (e.name?.let { GAP + block(it) } ?: 0f) to m.width(e.short, 13f)
+        is MeetingEvent -> ICON + GAP + block(meetingName(e, s)) to maxOf(m.width("00 хв", 13f), m.width("зараз", 13f))
         is ChargingEvent -> ICON + (if (e.remainingMs > 0) GAP + block(Format.duration(e.remainingMs)) else 0f) to
             m.width("${e.percent}%", 13f)
         is TimerEvent -> ICON to maxOf(
@@ -124,6 +125,8 @@ class CompactSize(
         fun notePreview(e: NoteEvent, s: Settings): String? =
             e.text.replace(Regex("\\s+"), " ").trim().take(90)
                 .takeIf { s.compactText && it.isNotEmpty() && s.privacy(e.pkg) == Privacy.FULL }
+
+        fun meetingName(e: MeetingEvent, s: Settings) = if (s.calendarNoName) "Подія" else e.title
 
         /** Відправник або, якщо його приховано, лише назва застосунку. */
         fun noteName(e: NoteEvent, s: Settings): String =

@@ -73,6 +73,7 @@ val Muted = Color(0xFFB3B3B3)
 val MusicColor = Color(0xFFF0997B)
 val ChargeColor = Color(0xFF97C459)
 val TimerColor = Color(0xFFEF9F27)
+val MeetingColor = Color(0xFF5DCAA5)
 
 private const val MORPH_MS = 320
 
@@ -362,6 +363,10 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                     Art(e.art, 20.dp, 5.dp)
                     Lines(e.title, Color.White, lines)
                 }
+                is MeetingEvent -> {
+                    Icon(R.drawable.ic_calendar, MeetingColor, 18.dp)
+                    Lines(CompactSize.meetingName(e, s), Color.White, lines)
+                }
                 is BriefEvent -> {
                     if (e.alert != null) AlertSign(e.alert, 20.dp) else Icon(e.icon, Color(e.color), 18.dp)
                     e.name?.let { Lines(it, Color.White, lines) }
@@ -401,6 +406,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                     if (e.artist.isNotBlank()) Lines(e.artist, Muted, lines, TextAlign.End)
                     PlayIcon(e.playing, 20.dp)
                 }
+                is MeetingEvent -> meetingLeft(e).let { Label(it, if (it == "зараз") MeetingColor else Color.White) }
                 is BriefEvent -> Label(e.short, if (e.kind == BriefKind.LOW_BATTERY || e.alert != null) Color(e.color) else Color.White)
                 is ChargingEvent -> Label("${e.percent}%", ChargeColor)
                 is LiveEvent -> when (e.kind) {
@@ -476,6 +482,19 @@ fun timerLeft(e: TimerEvent): Long? {
         }
     }
     return left
+}
+
+/** «15 хв» або «зараз», змінюється щохвилини. */
+@Composable
+fun meetingLeft(e: MeetingEvent): String {
+    var now by remember(e.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(e.id) {
+        while (now < e.begin) {
+            delay(((e.begin - now - 1) % 60_000 + 20).coerceAtMost(5_000))
+            now = System.currentTimeMillis()
+        }
+    }
+    return Meetings.left(e.begin, now)
 }
 
 @Composable

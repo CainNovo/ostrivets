@@ -28,6 +28,13 @@ data class Settings(
     val headphones: Boolean = true,
     val soundMode: Boolean = true,
     val lowBattery: Boolean = true,
+    val calendar: Boolean = false,
+    /** За скільки хвилин показувати подію. */
+    val calendarLead: Int = 15,
+    /** Номери календарів, з яких подій не брати. */
+    val calendarsHidden: Set<String> = emptySet(),
+    /** У компактному «Подія» замість назви. */
+    val calendarNoName: Boolean = false,
     /** Легка вібрація на жести острівця. */
     val haptics: Boolean = true,
     val hideFullscreen: Boolean = true,
@@ -82,6 +89,10 @@ object Prefs {
             headphones = p.getBoolean("headphones", d.headphones),
             soundMode = p.getBoolean("soundMode", d.soundMode),
             lowBattery = p.getBoolean("lowBattery", d.lowBattery),
+            calendar = p.getBoolean("calendar", d.calendar),
+            calendarLead = p.getInt("calendarLead", d.calendarLead),
+            calendarsHidden = p.getStringSet("calendarsHidden", emptySet())!!.toSet(),
+            calendarNoName = p.getBoolean("calendarNoName", d.calendarNoName),
             haptics = p.getBoolean("haptics", d.haptics),
             hideFullscreen = p.getBoolean("hideFullscreen", d.hideFullscreen),
             idle = Idle.entries.find { it.name == p.getString("idle", null) } ?: d.idle,
@@ -115,6 +126,10 @@ object Prefs {
             putBoolean("headphones", s.headphones)
             putBoolean("soundMode", s.soundMode)
             putBoolean("lowBattery", s.lowBattery)
+            putBoolean("calendar", s.calendar)
+            putInt("calendarLead", s.calendarLead)
+            putStringSet("calendarsHidden", s.calendarsHidden)
+            putBoolean("calendarNoName", s.calendarNoName)
             putBoolean("haptics", s.haptics)
             putBoolean("hideFullscreen", s.hideFullscreen)
             putString("idle", s.idle.name)

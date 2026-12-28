@@ -3,6 +3,8 @@
 
     <!-- Дозволу INTERNET немає навмисно: дані не можуть залишити телефон. -->
     <!-- Лише стан мережі для значка Wi-Fi. Доступу до інтернету не дає. -->
+    <!-- Лише читання: найближча подія. Запитується, коли ввімкнути «Календар». -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Щоб бачити, чи NFC увімкнено. -->
     <uses-permission android:name="android.permission.NFC" />

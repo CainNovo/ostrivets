@@ -78,6 +78,27 @@ object Hub {
     private var timerDismissed: String? = null
     private var transient: Event? = null
 
+    /** Подія календаря, яку час показувати. */
+    var meeting: MeetingEvent? = null
+        private set
+    val meetingsDismissed = MutableStateFlow<Set<String>>(emptySet())
+
+    fun setMeeting(e: MeetingEvent?) {
+        if (e == meeting) return
+        // Подію перенесли або скасували, поки вона на екрані.
+        if (transient is MeetingEvent) transient = e
+        meeting = e
+        refresh()
+    }
+
+    fun dismissMeeting(e: MeetingEvent) {
+        meetingsDismissed.value += e.id
+        if (transient is MeetingEvent) transient = null
+        if (meeting?.id == e.id) meeting = null
+        _ui.value = _ui.value.copy(expanded = false)
+        refresh()
+    }
+
     /** Короткі події, які не можна загубити: чекають, доки острівець стане видимим. */
     private val _waiting = MutableStateFlow<Set<BriefKind>>(emptySet())
     val waiting: StateFlow<Set<BriefKind>> = _waiting
@@ -323,6 +344,7 @@ object Hub {
             is MusicEvent, is TimerEvent -> dismiss(e)
             is LiveEvent -> if (e === transient) transient = null else dismiss(e)
             is NotesEvent -> notesDismissed = true
+            is MeetingEvent -> return dismissMeeting(e)
             is ChargingEvent, is NoteEvent, is BriefEvent -> {
                 handler.removeCallbacks(endTransient)
                 transient = null
@@ -337,7 +359,7 @@ object Hub {
         val list = shownNotes(s)
         val around = Widgets.state.value
         val ambient = AmbientEvent(around).takeIf { around.connected }
-        val idle = when (s.idle) {
+        val idle = meeting ?: when (s.idle) {
             Idle.STATUS -> StatusEvent
             Idle.NOTES -> if (list.isEmpty() || notesDismissed) ambient else NotesEvent(list, viewed)
             // Тривогу видно навіть тоді, коли решту вимкнено.

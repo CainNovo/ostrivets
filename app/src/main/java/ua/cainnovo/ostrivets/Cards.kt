@@ -88,6 +88,7 @@ fun CardContent(e: Event, rows: List<List<Status>>, status: StatusData, wave: Co
             is LiveEvent -> LiveCard(e)
             is ChargingEvent -> ChargingCard(e)
             is BriefEvent -> BriefCard(e)
+            is MeetingEvent -> MeetingCard(e)
             is TimerEvent -> TimerCard(e)
             is NoteEvent -> NoteCard(e)
             is MusicEvent, is NotesEvent -> Unit
@@ -232,6 +233,32 @@ private fun ChargingCard(e: ChargingEvent) = Row(
     }
     Icon(R.drawable.ic_bolt, Color.White, 44.dp)
 }
+
+@Composable
+private fun MeetingCard(e: MeetingEvent) = Column {
+    val context = LocalContext.current
+    val text = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val format = DateFormat.getTimeFormat(context)
+    val left = meetingLeft(e)
+    val rows = 58 + if (e.place.isEmpty()) 0 else 18
+    Column(Modifier.fillMaxWidth().height((rows * text).dp), verticalArrangement = Arrangement.Center) {
+        Label(e.title, Color.White, 20.sp)
+        val time = "${format.format(Date(e.begin))}–${format.format(Date(e.end))}"
+        Label("$time · " + if (left == "зараз") "почалася" else "через $left", Soft, 13.sp)
+        if (e.place.isNotEmpty()) Label(e.place.replace('\n', ' '), Soft, 13.sp)
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        e.link?.let { link -> GlassButton("Приєднатися") { Opener.join(context, link) } }
+        GlassButton("Приховати") { Hub.dismissMeeting(e) }
+    }
+}
+
+@Composable
+private fun RowScope.GlassButton(title: String, onClick: () -> Unit) = Box(
+    Modifier.weight(1f).height(40.dp).clip(CircleShape).background(Glass).clickable(onClick = onClick),
+    contentAlignment = Alignment.Center,
+) { Label(title, Color.White, 14.sp) }
 
 @Composable
 private fun BriefCard(e: BriefEvent) = Column {

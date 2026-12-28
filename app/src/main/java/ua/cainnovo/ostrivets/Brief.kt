@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-enum class BriefKind { HEADPHONES, SOUND, LOW_BATTERY, ALERT }
+enum class BriefKind { HEADPHONES, SOUND, LOW_BATTERY, ALERT, MEETING }
 
 /** Коротка подія: навушники, режим звуку, низький заряд, початок і відбій тривоги. */
 data class BriefEvent(
@@ -142,7 +142,11 @@ class BriefWatcher(private val c: Context, private val scope: CoroutineScope) {
                 delay(700)
                 while (true) {
                     val kind = ORDER.firstOrNull { it in Hub.waiting.value } ?: break
-                    val e = if (kind == BriefKind.ALERT) alertEvent() else lowEvent()
+                    val e = when (kind) {
+                        BriefKind.ALERT -> alertEvent()
+                        BriefKind.MEETING -> Hub.meeting
+                        else -> lowEvent()
+                    }
                     if (e != null && !Hub.showTransient(e)) break
                     if (e != null && kind == BriefKind.ALERT) news.shown()
                     Hub.setWaiting(kind, false)
@@ -250,7 +254,7 @@ class BriefWatcher(private val c: Context, private val scope: CoroutineScope) {
     private companion object {
         const val REPEAT_MS = 10_000L
         const val NEXT_MS = 5_500L
-        val ORDER = listOf(BriefKind.ALERT, BriefKind.LOW_BATTERY)
+        val ORDER = listOf(BriefKind.ALERT, BriefKind.MEETING, BriefKind.LOW_BATTERY)
         val WIRELESS = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET)
         val WIRED = setOf(
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET,

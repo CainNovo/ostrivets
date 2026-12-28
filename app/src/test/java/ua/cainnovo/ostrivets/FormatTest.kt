@@ -174,6 +174,36 @@ class FormatTest {
         assertEquals(Privacy.FULL, hidden.withPrivacy("p", Privacy.FULL).privacy("p"))
     }
 
+    @Test fun meetings() {
+        val min = 60_000L
+        val a = MeetingEvent(1, 100 * min, 160 * min, "А")
+        val b = MeetingEvent(2, 103 * min, 130 * min, "Б")
+        val all = listOf(b, a)
+        fun at(m: Long, gone: Set<String> = emptySet()) = Meetings.current(all, m * min, 15 * min, gone)?.title
+        assertNull(at(84))
+        assertEquals("А", at(85))
+        assertEquals("А", at(104))
+        assertEquals("Б", at(105))
+        assertNull(at(108))
+        assertEquals("Б", at(90, setOf(a.id)))
+        assertEquals(85 * min, Meetings.nextChange(all, 0, 15 * min))
+        assertEquals("15 хв", Meetings.left(100 * min, 85 * min))
+        assertEquals("1 хв", Meetings.left(100 * min, 100 * min - 1))
+        assertEquals("зараз", Meetings.left(100 * min, 100 * min))
+    }
+
+    @Test fun meetingLink() {
+        assertEquals("https://meet.google.com/abc-defg-hij", Meetings.link(null, "Ось: https://meet.google.com/abc-defg-hij."))
+        assertEquals(
+            "https://us02web.zoom.us/j/123?pwd=a&x=1",
+            Meetings.link("", "<a href=\"https://us02web.zoom.us/j/123?pwd=a&amp;x=1\">Zoom</a>"),
+        )
+        assertEquals(true, Meetings.link("https://teams.microsoft.com/l/meetup-join/19%3a/0") != null)
+        for (t in listOf("https://evil.com/meet.google.com/abc", "https://notzoom.us/j/1", "http://meet.google.com/abc", "Кабінет 12")) {
+            assertNull(t, Meetings.link(t))
+        }
+    }
+
     @Test fun ago() {
         assertEquals("щойно", Format.ago(-5_000))
         assertEquals("5 хв", Format.ago(5 * 60_000L + 100))
