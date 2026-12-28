@@ -219,6 +219,7 @@ private fun MainScreen(
     val c = LocalContext.current
     val s by Prefs.flow.collectAsState()
     val env by Hub.env.collectAsState()
+    val notice by Widgets.notice.collectAsState()
     val joined by Widgets.connected.collectAsState()
     val widgetInfo by Widgets.diagnostics.collectAsState()
     val timerInfo by Hub.timerDiagnostics.collectAsState()
@@ -319,6 +320,7 @@ private fun MainScreen(
         }
 
         Section("Погода й тривога") {
+            notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             WidgetKind.entries.forEach { k ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(k.title, Modifier.weight(1f))

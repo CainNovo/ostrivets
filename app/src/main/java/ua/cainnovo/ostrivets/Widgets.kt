@@ -44,17 +44,22 @@ enum class WidgetKind(val title: String, val provider: ComponentName, val widthD
 @SuppressLint("StaticFieldLeak")
 object Widgets {
     private const val HOST_ID = 7001
+    private const val CRASHES = "crashes"
 
     /** Віджет тривоги оновлюється приблизно раз на 5 хвилин. Мовчить довше: стан невідомий. */
     private const val ALERT_FRESH_MS = 10 * 60_000L
     private const val ALERT_REFRESH_MS = 6 * 60_000L
     private const val REFRESH_GAP_MS = 60_000L
 
-    private val handler = Handler(Looper.getMainLooper())
+    // Не «handler»: у View є властивість з такою самою назвою, і поза екраном вона дорівнює null.
+    private val mainQueue = Handler(Looper.getMainLooper())
     private val _state = MutableStateFlow(Ambient())
     val state: StateFlow<Ambient> = _state
     val connected = MutableStateFlow<Set<WidgetKind>>(emptySet())
     val diagnostics = MutableStateFlow<Map<WidgetKind, String>>(emptyMap())
+
+    /** Що сталося з віджетами, для налаштувань. */
+    val notice = MutableStateFlow<String?>(null)
 
     private lateinit var app: Context
     private var host: Host? = null
@@ -72,6 +77,15 @@ object Widgets {
         app = c.applicationContext
         val h = Host(app)
         host = h
+        // Двічі поспіль не дожили до кінця запуску: винні, найімовірніше, віджети.
+        val crashes = prefs().getInt(CRASHES, 0)
+        if (crashes >= 2) {
+            WidgetKind.entries.forEach { detach(it) }
+            prefs().edit { putInt(CRASHES, 0) }
+            notice.value = "Віджети від'єднано: через них застосунок кілька разів падав."
+        } else if (WidgetKind.entries.any { id(it) != 0 }) {
+            guard(crashes + 1)
+        }
         runCatching { h.startListening() }
         WidgetKind.entries.forEach { k ->
             val id = id(k)
@@ -79,6 +93,15 @@ object Widgets {
                 if (manager().getAppWidgetInfo(id) != null) show(k, id) else detach(k)
             }
         }
+    }
+
+    private val calm = Runnable { prefs().edit { putInt(CRASHES, 0) } }
+
+    /** Лічильник скидається, якщо застосунок пропрацював з віджетами пів хвилини. */
+    private fun guard(count: Int) {
+        prefs().edit(commit = true) { putInt(CRASHES, count) }
+        mainQueue.removeCallbacks(calm)
+        mainQueue.postDelayed(calm, 30_000)
     }
 
     fun host(): AppWidgetHost? = host
@@ -97,6 +120,8 @@ object Widgets {
         val old = id(kind)
         if (old != 0 && old != id) discard(old)
         prefs().edit { putInt(kind.name, id) }
+        notice.value = null
+        guard(1)
         show(kind, id)
     }
 
@@ -123,7 +148,10 @@ object Widgets {
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, kind.heightDp)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, kind.heightDp)
         })
-        val v = host?.createView(app, id, info) as? Reader ?: return
+        val v = runCatching { host?.createView(app, id, info) as? Reader }.getOrElse { e ->
+            notice.value = "Віджет «${kind.title}» не під'єднався: ${e.javaClass.simpleName}."
+            null
+        } ?: return
         v.kind = kind
         views[kind] = v
         connected.update { it + kind }
@@ -174,8 +202,9 @@ object Widgets {
         var live = false
 
         override fun updateAppWidget(remoteViews: RemoteViews?) {
-            super.updateAppWidget(remoteViews)
-            if (live && remoteViews != null) handler.post { onUpdate(this) }
+            val shown = runCatching { super.updateAppWidget(remoteViews) }
+            if (!live || remoteViews == null) return
+            mainQueue.post { shown.exceptionOrNull()?.let { fail(this, it) } ?: onUpdate(this) }
         }
     }
 
@@ -204,13 +233,18 @@ object Widgets {
                 WidgetKind.ALERT -> readAlert(v)
                 WidgetKind.WEATHER -> _state.update { it.copy(weather = readWeather(v, w)) }
             }
-        }.onFailure { e ->
-            if (kind == WidgetKind.ALERT) alert = Alert(AlertState.UNKNOWN)
-            else _state.update { it.copy(weather = Weather(null, null, emptyList())) }
-            diagnostics.update { it + (kind to "помилка: ${e.javaClass.simpleName}: ${e.message}") }
-            return
-        }
-        diagnostics.update { it + (kind to describe(v)) }
+            diagnostics.update { it + (kind to describe(v)) }
+        }.onFailure { fail(v, it) }
+    }
+
+    /** Чужий віджет не прочитався: погода стає «—», тривога «?». */
+    private fun fail(v: Reader, e: Throwable) {
+        val kind = v.kind ?: return
+        if (views[kind] !== v) return
+        if (kind == WidgetKind.ALERT) alert = Alert(AlertState.UNKNOWN)
+        else _state.update { it.copy(weather = Weather(null, null, emptyList())) }
+        diagnostics.update { it + (kind to "помилка: ${e.javaClass.simpleName}: ${e.message}") }
+        publish()
     }
 
     private fun readAlert(v: Reader) {
