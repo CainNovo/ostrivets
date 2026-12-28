@@ -2,6 +2,7 @@ package ua.cainnovo.ostrivets
 
 import android.app.PendingIntent
 import android.graphics.Bitmap
+import android.os.Bundle
 
 /** Подія, яку показує острівець. [id] однаковий для оновлень тієї самої події. */
 sealed interface Event {
@@ -19,9 +20,25 @@ data class MusicEvent(
     val artist: String,
     val art: Bitmap?,
     val playing: Boolean,
+    /** 0, якщо невідома: наприклад, радіо. */
+    val durationMs: Long = 0,
+    val positionMs: Long = 0,
+    /** Коли плеєр повідомив позицію (SystemClock.elapsedRealtime). */
+    val positionTime: Long = 0,
+    val speed: Float = 1f,
+    val seekable: Boolean = false,
+    /** Додаткові кнопки плеєра: вподобати, перемішати тощо. */
+    val actions: List<MusicAction> = emptyList(),
 ) : Event {
     override val id get() = "music"
+
+    fun positionAt(now: Long): Long {
+        val moved = if (playing) ((now - positionTime).coerceAtLeast(0) * speed).toLong() else 0
+        return (positionMs + moved).coerceIn(0, durationMs.coerceAtLeast(0))
+    }
 }
+
+data class MusicAction(val id: String, val name: String, val icon: Bitmap, val extras: Bundle?)
 
 data class TimerEvent(
     val key: String,

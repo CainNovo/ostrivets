@@ -20,6 +20,9 @@ object Format {
         return if (h > 0) "$h:${m.toString().padStart(2, '0')}:$sec" else "$m:$sec"
     }
 
+    /** Позиція в треку: 0:50, 1:04:05. */
+    fun clock(ms: Long): String = countdown(ms / 1000 * 1000)
+
     /** Швидкість мережі: 512 КБ/с, 1,2 МБ/с. */
     fun speed(bytes: Long): String {
         val kb = bytes / 1024

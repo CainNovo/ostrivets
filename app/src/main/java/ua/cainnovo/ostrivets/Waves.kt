@@ -28,14 +28,19 @@ import android.graphics.Color as AndroidColor
 private val DefaultWave = Color(0xFF4FD8E8)
 private const val FRAME_MS = 33L
 
-/** Декоративні хвилі вздовж нижнього краю. Зі справжнім звуком не пов'язані: мікрофон не потрібен. */
+/** Колір хвиль з обкладинки, з плавним переходом між треками. */
 @Composable
-fun Waves(art: Bitmap?, playing: Boolean, modifier: Modifier) {
+fun waveColorOf(art: Bitmap?): Color {
     var target by remember { mutableStateOf(DefaultWave) }
     LaunchedEffect(art) {
         target = art?.let { withContext(Dispatchers.Default) { waveColor(it) } } ?: DefaultWave
     }
-    val color by animateColorAsState(target, tween(600), label = "waveColor")
+    return animateColorAsState(target, tween(600), label = "waveColor").value
+}
+
+/** Декоративні хвилі вздовж нижнього краю. Зі справжнім звуком не пов'язані: мікрофон не потрібен. */
+@Composable
+fun Waves(color: Color, playing: Boolean, modifier: Modifier) {
     val height by animateFloatAsState(if (playing) 1f else 0f, tween(600), label = "waveHeight")
     var phase by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(playing) {

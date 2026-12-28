@@ -178,9 +178,16 @@ class IslandService : AccessibilityService() {
                     r.visibility = View.GONE
                 } else {
                     r.visibility = View.VISIBLE
-                    // Вікно ширше за острівець, але дотики ловить лише сам острівець.
-                    val b = islandBounds(ui, settings, camera, density, resources.displayMetrics.widthPixels, rows)
-                    r.rootSurfaceControl?.setTouchableRegion(Region(b))
+                    // Вікно ширше за острівець, але дотики ловить лише сам острівець і картка.
+                    val g = Geometry(
+                        settings, camera, density, resources.configuration.fontScale,
+                        resources.displayMetrics.widthPixels,
+                    )
+                    val region = Region(g.pill(ui.event).toPx(density))
+                    if (ui.expanded) {
+                        region.op(g.card(ui.event, rows).toPx(density), Region.Op.UNION)
+                    }
+                    r.rootSurfaceControl?.setTouchableRegion(region)
                 }
             }
         }
@@ -319,7 +326,7 @@ class IslandService : AccessibilityService() {
     }
 
     private companion object {
-        const val WINDOW_HEIGHT_DP = 240
+        const val WINDOW_HEIGHT_DP = 320
         const val HIDE_ANIMATION_MS = 500L
         const val UNLOCK_WINDOW_MS = 30_000L
     }

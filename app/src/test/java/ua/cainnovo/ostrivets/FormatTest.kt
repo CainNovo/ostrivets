@@ -64,6 +64,29 @@ class FormatTest {
         }
     }
 
+    @Test fun geometry() {
+        val g = Geometry(Settings(), Camera(540, 53, 60), 3f, 1f, 1080)
+        val pill = g.pill(StatusEvent)
+        val card = g.card(StatusEvent, 1)
+        assertEquals(180f, pill.left + pill.width / 2, 0.01f)
+        assertEquals(336f, card.width, 0.01f)
+        assertEquals(12f, card.left, 0.01f)
+        assertEquals(pill.top + pill.height + 10, card.top, 0.01f)
+        val short = NoteEvent("k", "p", "Олена", "Привіт", null, null, false)
+        val long = short.copy(text = "слово ".repeat(80))
+        val h = g.card(long, 0).height
+        assertEquals(true, h > g.card(short, 0).height)
+        assertEquals(h, g.card(long.copy(text = "слово ".repeat(300)), 0).height, 0.01f)
+    }
+
+    @Test fun position() {
+        val m = MusicEvent("p", "t", "a", null, true, durationMs = 10_000, positionMs = 2_000, positionTime = 100)
+        assertEquals(5_000L, m.positionAt(3_100))
+        assertEquals(10_000L, m.positionAt(60_000))
+        assertEquals(2_000L, m.copy(playing = false).positionAt(3_100))
+        assertEquals("0:50", Format.clock(50_900))
+    }
+
     @Test fun duration() {
         assertEquals("38 хв", Format.duration(38 * 60_000L))
         assertEquals("1 год 38 хв", Format.duration(98 * 60_000L))
