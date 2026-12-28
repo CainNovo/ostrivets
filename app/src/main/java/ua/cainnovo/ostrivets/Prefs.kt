@@ -15,6 +15,8 @@ data class Settings(
     val always: Boolean = false,
     val left: List<Status> = listOf(Status.SOUND, Status.WIFI),
     val right: List<Status> = listOf(Status.MOBILE, Status.BATTERY),
+    /** Що дозволено показувати в розгорнутій панелі. */
+    val panel: Set<Status> = Status.forPanel.toSet(),
     /** Застосунки, чиї сповіщення не показувати. */
     val blocked: Set<String> = emptySet(),
     val widthDp: Int = 174,
@@ -45,6 +47,7 @@ object Prefs {
             always = p.getBoolean("always", d.always),
             left = p.getString("left", null)?.let(Status::parse) ?: d.left,
             right = p.getString("right", null)?.let(Status::parse) ?: d.right,
+            panel = p.getString("panel", null)?.let { Status.parse(it).toSet() } ?: d.panel,
             blocked = p.getStringSet("blocked", emptySet())!!.toSet(),
             widthDp = p.getInt("width", d.widthDp),
             heightDp = p.getInt("height", d.heightDp),
@@ -66,6 +69,7 @@ object Prefs {
             putBoolean("always", s.always)
             putString("left", Status.save(s.left))
             putString("right", Status.save(s.right))
+            putString("panel", Status.save(s.panel.toList()))
             putStringSet("blocked", s.blocked)
             putInt("width", s.widthDp)
             putInt("height", s.heightDp)

@@ -3,7 +3,10 @@ package ua.cainnovo.ostrivets
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,8 +23,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+const val PANEL_ROW = 20
+const val PANEL_ROW_GAP = 10
 
 private val On = Color.White
 private val Off = Color(0xFF5E5E5E)
@@ -36,12 +43,7 @@ fun StatusSide(list: List<Status>) {
         list.forEach { s ->
             when (s) {
                 Status.SOUND -> Glyph(
-                    when (d.sound) {
-                        Sound.ON -> R.drawable.ic_sound_on
-                        Sound.VIBRATE -> R.drawable.ic_vibrate
-                        Sound.SILENT -> R.drawable.ic_sound_off
-                        Sound.DND -> R.drawable.ic_dnd
-                    },
+                    if (d.dnd) R.drawable.ic_dnd else soundIcon(d.sound),
                     On,
                 )
                 Status.WIFI -> Wifi(d.wifi)
@@ -53,8 +55,69 @@ fun StatusSide(list: List<Status>) {
                     Glyph(R.drawable.ic_alarm, if (d.alarm == null) Off else On)
                     d.alarm?.let { Small(it, On) }
                 }
+                else -> Unit
             }
         }
+    }
+}
+
+private fun soundIcon(s: Sound) = when (s) {
+    Sound.ON -> R.drawable.ic_sound_on
+    Sound.VIBRATE -> R.drawable.ic_vibrate
+    Sound.SILENT -> R.drawable.ic_sound_off
+}
+
+/** Розгорнута панель: ряди активних значків. */
+@Composable
+fun StatusPanel(rows: List<List<Status>>, d: StatusData) {
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(PANEL_ROW_GAP.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (rows.isEmpty()) {
+            Row(Modifier.height(PANEL_ROW.dp), verticalAlignment = Alignment.CenterVertically) {
+                Small("Усе вимкнено", Color(0xFFB3B3B3))
+            }
+        }
+        rows.forEach { row ->
+            Row(
+                Modifier.height(PANEL_ROW.dp),
+                horizontalArrangement = Arrangement.spacedBy(Status.PANEL_GAP.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { row.forEach { PanelItem(it, d) } }
+        }
+    }
+}
+
+@Composable
+private fun PanelItem(s: Status, d: StatusData) = Row(
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    when (s) {
+        Status.WIFI -> Wifi(d.wifi, 18.dp)
+        Status.MOBILE -> Mobile(d.mobile, 17.dp)
+        Status.BATTERY -> Battery(d.battery, d.charging)
+        Status.SPEED -> {
+            Glyph(R.drawable.ic_speed, On, 16.dp)
+            Small(Format.speed(d.bytesPerSecond), On)
+        }
+        Status.ALARM -> {
+            Glyph(R.drawable.ic_alarm, On, 18.dp)
+            Small(d.alarm.orEmpty(), On)
+        }
+        Status.SOUND -> Glyph(soundIcon(d.sound), On, 18.dp, s.title)
+        Status.DND -> Glyph(R.drawable.ic_dnd, On, 18.dp, s.title)
+        Status.AIRPLANE -> Glyph(R.drawable.ic_airplane, On, 18.dp, s.title)
+        Status.NFC -> Glyph(R.drawable.ic_nfc, On, 17.dp, s.title)
+        Status.BLUETOOTH -> Glyph(R.drawable.ic_bluetooth, On, 18.dp, s.title)
+        Status.DATA_SAVER -> Glyph(R.drawable.ic_data_saver, On, 17.dp, s.title)
+        Status.LOCATION -> Glyph(R.drawable.ic_location, On, 18.dp, s.title)
+        Status.POWER_SAVE -> Glyph(R.drawable.ic_power_save, On, 18.dp, s.title)
+        Status.HOTSPOT -> Glyph(R.drawable.ic_hotspot, On, 18.dp, s.title)
+        Status.VPN -> Glyph(R.drawable.ic_vpn, On, 18.dp, s.title)
+        Status.TIME -> Unit
     }
 }
 
@@ -82,13 +145,13 @@ private fun Small(text: String, color: Color) = Text(
 )
 
 @Composable
-private fun Glyph(id: Int, color: Color) = Image(
-    painterResource(id), null, Modifier.size(15.dp), colorFilter = ColorFilter.tint(color),
+private fun Glyph(id: Int, color: Color, size: Dp = 15.dp, description: String? = null) = Image(
+    painterResource(id), description, Modifier.size(size), colorFilter = ColorFilter.tint(color),
 )
 
 /** Крапка й три дуги. Немає з'єднання: усе сіре. */
 @Composable
-private fun Wifi(level: Int?) = Canvas(Modifier.size(16.dp)) {
+private fun Wifi(level: Int?, side: Dp = 16.dp) = Canvas(Modifier.size(side)) {
     val lit = level ?: 0
     val base = Offset(size.width / 2, size.height * 0.86f)
     drawCircle(if (level != null) On else Off, size.width * 0.09f, base)
@@ -103,7 +166,7 @@ private fun Wifi(level: Int?) = Canvas(Modifier.size(16.dp)) {
 }
 
 @Composable
-private fun Mobile(level: Int) = Canvas(Modifier.size(15.dp)) {
+private fun Mobile(level: Int, side: Dp = 15.dp) = Canvas(Modifier.size(side)) {
     val w = size.width / 5.5f
     for (i in 0 until 4) {
         val h = size.height * (0.3f + 0.2f * i)

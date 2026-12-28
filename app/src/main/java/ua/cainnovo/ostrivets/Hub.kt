@@ -46,6 +46,9 @@ object Hub {
     /** Служба ставить сюди перевірку блокування й повного екрана. */
     var probe: (() -> Unit)? = null
 
+    /** Відкриває шторку сповіщень. */
+    var openShade: (() -> Unit)? = null
+
     /** Дані останнього таймера кожного годинника (пакет -> опис), лише в пам'яті. */
     val timerDiagnostics = MutableStateFlow<Map<String, String>>(emptyMap())
 
@@ -117,6 +120,8 @@ object Hub {
     fun showTransient(e: Event) {
         probe?.invoke()
         if (_env.value.hiddenBecause(Prefs.now) != null) return
+        // Панель статусів поступається подіям, решта розгорнутого не переривається.
+        if (_ui.value.event == StatusEvent) _ui.value = _ui.value.copy(expanded = false)
         if (_ui.value.expanded && _ui.value.event?.id != e.id) return
         transient = e
         handler.removeCallbacks(endTransient)
@@ -141,7 +146,7 @@ object Hub {
     }
 
     fun expand() {
-        if (_ui.value.event == null || _ui.value.event == StatusEvent) return
+        if (_ui.value.event == null) return
         handler.removeCallbacks(endTransient)
         _ui.value = _ui.value.copy(expanded = true)
     }

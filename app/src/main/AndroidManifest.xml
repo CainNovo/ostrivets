@@ -4,6 +4,9 @@
     <!-- Дозволу INTERNET немає навмисно: дані не можуть залишити телефон. -->
     <!-- Лише стан мережі для значка Wi-Fi. Доступу до інтернету не дає. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Щоб бачити, чи NFC увімкнено. -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <queries>

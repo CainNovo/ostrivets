@@ -71,6 +71,7 @@ class IslandService : AccessibilityService() {
             )
         }
         Hub.probe = ::probe
+        Hub.openShade = { performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }
         scope?.let { watchScreen(it); watchCharging(it); watchStatuses(it) }
     }
 
@@ -168,43 +169,45 @@ class IslandService : AccessibilityService() {
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = s
         s.launch {
-            combine(Hub.ui, Prefs.flow, ::Pair).collectLatest { (ui, settings) ->
+            combine(Hub.ui, Prefs.flow, StatusWatcher.data) { ui, settings, d ->
+                Triple(ui, settings, Status.panelRows(settings, d).size)
+            }.distinctUntilChanged().collectLatest { (ui, settings, rows) ->
                 if (ui.event == null) {
                     r.rootSurfaceControl?.setTouchableRegion(Region())
                     delay(HIDE_ANIMATION_MS)
                     r.visibility = View.GONE
                 } else {
                     r.visibility = View.VISIBLE
-                    setTouchable(r, ui.event != StatusEvent)
                     // Вікно ширше за острівець, але дотики ловить лише сам острівець.
-                    val b = islandBounds(ui, settings, camera, density, resources.displayMetrics.widthPixels)
+                    val b = islandBounds(ui, settings, camera, density, resources.displayMetrics.widthPixels, rows)
                     r.rootSurfaceControl?.setTouchableRegion(Region(b))
                 }
             }
         }
     }
 
-    /** Поки видно лише статуси, дотики йдуть крізь острівець до шторки. */
-    private fun setTouchable(r: View, on: Boolean) {
-        val p = r.layoutParams as WindowManager.LayoutParams
-        val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        val flags = if (on) p.flags and flag.inv() else p.flags or flag
-        if (flags == p.flags) return
-        p.flags = flags
-        wm.updateViewLayout(r, p)
-    }
-
     private fun watchStatuses(scope: CoroutineScope) {
         val w = StatusWatcher(this)
         statuses = w
         scope.launch {
-            Prefs.flow.map { if (it.always) (it.left + it.right).toSet() else emptySet() }
+            Prefs.flow.map { if (it.always) (it.left + it.right + it.panel).toSet() else emptySet() }
                 .distinctUntilChanged().collect { w.watch(it) }
         }
         scope.launch {
             combine(Hub.ui, Prefs.flow) { ui, s ->
-                ui.event == StatusEvent && Status.SPEED in s.left + s.right
+                ui.event == StatusEvent &&
+                    (Status.SPEED in s.left + s.right || ui.expanded && Status.SPEED in s.panel)
             }.distinctUntilChanged().collectLatest { if (it) w.measureSpeed() }
+        }
+        scope.launch {
+            // Поки панель відкрита, перечитуємо стани: не про всі зміни система сповіщає.
+            Hub.ui.map { it.expanded && it.event == StatusEvent }.distinctUntilChanged()
+                .collectLatest { open ->
+                    while (open) {
+                        w.readAll()
+                        delay(2_000)
+                    }
+                }
         }
     }
 
@@ -301,6 +304,7 @@ class IslandService : AccessibilityService() {
 
     private fun tearDown() {
         Hub.probe = null
+        Hub.openShade = null
         statuses?.stop()
         statuses = null
         Hub.setEnv { Env() }

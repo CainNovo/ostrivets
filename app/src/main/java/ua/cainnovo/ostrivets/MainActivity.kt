@@ -204,18 +204,22 @@ private fun MainScreen(access: Access, openApps: () -> Unit) {
 
         Section("Постійний острівець") {
             Toggle("Показувати завжди", s.always) { v -> set { it.copy(always = v) } }
-            Hint("Коли подій немає, острівець показує статуси. Дотики тоді проходять крізь нього до шторки.")
+            Hint("Коли подій немає, острівець показує статуси. Дотик розгортає панель, проведення вниз відкриває шторку, утримання відкриває ці налаштування.")
             if (s.always) {
-                StatusPicker("Зліва від камери", s.left) { x ->
+                StatusPicker("Зліва від камери", Status.forCompact, s.left) { x ->
                     set { it.copy(left = Status.toggle(it.left, x), right = it.right - x) }
                 }
-                StatusPicker("Справа від камери", s.right) { x ->
+                StatusPicker("Справа від камери", Status.forCompact, s.right) { x ->
                     set { it.copy(right = Status.toggle(it.right, x), left = it.left - x) }
                 }
                 Hint(
                     "З кожного боку до двох статусів. Швидкість, час і будильник займають обидва місця. " +
                         "Зайві значки Samsung по краях вимикаються в Good Lock → QuickStar."
                 )
+                StatusPicker("Що показувати в розгорнутому", Status.forPanel, s.panel) { x ->
+                    set { it.copy(panel = if (x in it.panel) it.panel - x else it.panel + x) }
+                }
+                Hint("У панелі видно лише те, що зараз увімкнено, і без того, що вже є біля камери.")
             }
         }
 
@@ -326,11 +330,16 @@ private fun SampleBlockedDialog(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StatusPicker(title: String, chosen: List<Status>, onToggle: (Status) -> Unit) {
+private fun StatusPicker(
+    title: String,
+    options: List<Status>,
+    chosen: Collection<Status>,
+    onToggle: (Status) -> Unit,
+) {
     Column {
         Text(title)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Status.entries.forEach { x ->
+            options.forEach { x ->
                 FilterChip(x in chosen, { onToggle(x) }, { Text(x.title) })
             }
         }

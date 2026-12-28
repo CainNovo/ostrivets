@@ -78,10 +78,15 @@ private fun expandedHeightDp(e: Event) = when (e) {
 }
 
 /** Розмір острівця в dp для поточного стану. */
-private fun sizeDp(ui: Ui, s: Settings, screenDp: Float): Pair<Float, Float> {
+private fun sizeDp(ui: Ui, s: Settings, screenDp: Float, rows: Int): Pair<Float, Float> {
     val e = ui.event
     return when {
         e == null -> 0f to 0f
+        ui.expanded && e == StatusEvent -> {
+            val n = rows.coerceAtLeast(1)
+            minOf(screenDp - EXPANDED_MARGIN_DP, maxOf(Status.PANEL_WIDTH, s.widthDp).toFloat()) to
+                (s.heightDp + 6 + n * PANEL_ROW + (n - 1) * PANEL_ROW_GAP + 14).toFloat()
+        }
         ui.expanded -> minOf(screenDp - EXPANDED_MARGIN_DP, EXPANDED_MAX_DP.toFloat()) to
             expandedHeightDp(e).toFloat()
         e is NoteEvent -> maxOf(NOTE_WIDTH_DP, s.widthDp).toFloat() to s.heightDp.toFloat()
@@ -93,8 +98,10 @@ private fun topPx(s: Settings, camera: Camera, density: Float) =
     (camera.cy - s.heightDp * density / 2 + s.offsetYDp * density).coerceAtLeast(0f)
 
 /** Де острівець стоїть на екрані: за цим прямокутником служба ловить дотики. */
-fun islandBounds(ui: Ui, s: Settings, camera: Camera, density: Float, screenPx: Int): Rect {
-    val (w, h) = sizeDp(ui, s, screenPx / density)
+fun islandBounds(
+    ui: Ui, s: Settings, camera: Camera, density: Float, screenPx: Int, rows: Int,
+): Rect {
+    val (w, h) = sizeDp(ui, s, screenPx / density, rows)
     val left = centerX(ui, s, camera, density, screenPx) - w * density / 2
     val top = topPx(s, camera, density)
     return Rect(
@@ -116,7 +123,9 @@ fun Island(camera: Camera) {
     val screenPx = context.resources.displayMetrics.widthPixels
 
     val event = ui.event
-    val (tw, th) = sizeDp(ui, s, screenPx / density)
+    val status by StatusWatcher.data.collectAsState()
+    val rows = Status.panelRows(s, status)
+    val (tw, th) = sizeDp(ui, s, screenPx / density, rows.size)
     val cameraDp = camera.diameter / density
     val bounce = spring<Dp>(dampingRatio = 0.72f, stiffness = 380f)
     val w by animateDpAsState(if (event == null) cameraDp.dp else tw.dp, bounce, label = "width")
@@ -151,8 +160,11 @@ fun Island(camera: Camera) {
                         },
                         onTap = {
                             val now = Hub.ui.value
-                            if (now.expanded) now.event?.let { Opener.open(context, it) }
-                            else Hub.expand()
+                            when {
+                                !now.expanded -> Hub.expand()
+                                now.event == StatusEvent -> Hub.collapse()
+                                else -> now.event?.let { Opener.open(context, it) }
+                            }
                         },
                     )
                 }
@@ -166,11 +178,19 @@ fun Island(camera: Camera) {
                             done = true
                             Hub.swipeUp()
                         }
+                        if (!done && total > 10.dp.toPx() && Hub.ui.value.event == StatusEvent) {
+                            done = true
+                            Hub.collapse()
+                            Hub.openShade?.invoke()
+                        }
                     }
                 },
         ) {
             if (event != null) {
-                if (ui.expanded) {
+                if (ui.expanded && event == StatusEvent) {
+                    Box(Modifier.fillMaxWidth().height(s.heightDp.dp)) { Compact(event, cameraDp.dp, s) }
+                    Box(Modifier.fillMaxWidth().padding(top = (s.heightDp + 6).dp)) { StatusPanel(rows, status) }
+                } else if (ui.expanded) {
                     Box(
                         Modifier
                             .fillMaxSize()

@@ -43,6 +43,26 @@ class FormatTest {
         assertEquals(emptyList<Status>(), Status.parse(""))
     }
 
+    @Test fun panel() {
+        val s = Settings(left = listOf(Status.TIME), right = listOf(Status.BATTERY))
+        val some = StatusData(wifi = 3, nfc = true, sound = Sound.VIBRATE)
+        assertEquals(
+            listOf(listOf(Status.SOUND, Status.WIFI, Status.MOBILE, Status.SPEED, Status.NFC)),
+            Status.panelRows(s, some),
+        )
+        assertEquals(emptyList<List<Status>>(), Status.panelRows(s.copy(panel = emptySet()), some))
+        val all = StatusData(
+            wifi = 4, sound = Sound.SILENT, dnd = true, nfc = true, bluetooth = true, dataSaver = true,
+            location = true, powerSave = true, hotspot = true, vpn = true, alarm = "06:00",
+        )
+        val rows = Status.panelRows(s, all)
+        assertEquals(2, rows.size)
+        rows.forEach { row ->
+            val width = row.sumOf { it.panelWidth } + (row.size - 1) * Status.PANEL_GAP
+            assertEquals(true, width <= Status.PANEL_WIDTH - 32)
+        }
+    }
+
     @Test fun duration() {
         assertEquals("38 хв", Format.duration(38 * 60_000L))
         assertEquals("1 год 38 хв", Format.duration(98 * 60_000L))
