@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity() {
 /** Розділи налаштувань. */
 enum class Page(val title: String) {
     HOME("Острівець"), PERMISSIONS("Дозволи"), NOTES("Сповіщення"), EVENTS("Події"),
-    IDLE("Коли немає подій"), LOOK("Вигляд"), CHECK("Діагностика"), APPS("Застосунки"), UPLOAD("Надсилання й завантаження");
+    IDLE("Коли немає подій"), LOOK("Вигляд"), CHECK("Діагностика"), APPS("Застосунки"), UPLOAD("Надсилання й завантаження"), CLAUDE("Claude і Duet");
 
     val parent
         get() = when (this) {
@@ -322,6 +322,7 @@ private fun MainScreen(
                 Card(Modifier.fillMaxWidth()) {
                     Entry(R.drawable.ic_bell, "Сповіщення", "Застосунки, приватність") { open(Page.NOTES) }
                     Entry(R.drawable.ic_bolt, "Події", "Музика, таймер, календар, заряд") { open(Page.EVENTS) }
+                    Entry(R.drawable.ic_send, "Claude і Duet", "Відповіді, робота наживо, запитання") { open(Page.CLAUDE) }
                     Entry(R.drawable.ic_cloud, "Коли немає подій", "Погода й тривога, статуси") { open(Page.IDLE) }
                     Entry(R.drawable.ic_tune, "Вигляд", "Ширина, положення, вібрація") { open(Page.LOOK) }
                     Entry(R.drawable.ic_info, "Діагностика", "Перевірки, версія ${BuildConfig.VERSION_NAME}") { open(Page.CHECK) }
@@ -362,6 +363,25 @@ private fun MainScreen(
                 }
                 CalendarSection(access)
             }
+            Page.CLAUDE -> {
+                Section("Claude і Duet") {
+                    Toggle("Відповіді й повідомлення", s.claude) { v -> set { it.copy(claude = v) } }
+                    Toggle("Робота наживо", s.claudeLive) { v -> set { it.copy(claudeLive = v) } }
+                    Toggle("Запитувати утриманням острівця", s.claudeAsk) { v -> set { it.copy(claudeAsk = v) } }
+                    Hint(
+                        "Непрочитане стоїть в острівці, доки не відкриєш його або не змахнеш угору. Поки щось інше на " +
+                            "головному місці, воно чекає кружечком."
+                    )
+                    Hint(
+                        "Наживо видно хід завдань Duet і голосовий режим. Утримання працює на острівці з погодою, " +
+                            "кількістю сповіщень або статусами: запитання відкриється в застосунку, надсилаєш його вже там."
+                    )
+                    Hint(
+                        "Острівець бере все зі сповіщень. У Claude мають бути ввімкнені сповіщення про готові відповіді. " +
+                            "Текст можна приховати: «Сповіщення» → «Застосунки й приватність»."
+                    )
+                }
+            }
             Page.IDLE -> {
         Section("Коли немає подій") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -375,8 +395,8 @@ private fun MainScreen(
                         "гортання вбік перемикає, проведення вниз відкриває шторку. Без сповіщень видно погоду й тривогу, якщо їх під'єднано."
                 )
                 Idle.STATUS -> Hint(
-                    "Дотик розгортає панель, проведення вниз відкриває шторку, " +
-                        "утримання відкриває ці налаштування."
+                    "Дотик розгортає панель, проведення вниз відкриває шторку, утримання відкриває поле запитання " +
+                        "до Claude або, якщо його вимкнено, ці налаштування."
                 )
                 Idle.NOTHING -> Hint("Острівець з'являється лише для подій.")
             }
@@ -498,6 +518,21 @@ private fun MainScreen(
                 OutlinedButton({
                     c.getSystemService(ClipboardManager::class.java)
                         .setPrimaryClip(ClipData.newPlainText("timer", info))
+                }) { Text("Скопіювати") }
+            }
+        }
+        Section("Перевірка Claude") {
+            val list by Hub.claudeDiagnostics.collectAsState()
+            Hint(
+                if (list.isEmpty()) "Тут з'являться сповіщення Claude і Duet."
+                else "Що надіслали Claude і Duet. Тут є тексти сповіщень: перед надсиланням у чат зайве зітри."
+            )
+            if (list.isNotEmpty()) {
+                val all = "v${BuildConfig.VERSION_NAME}\n" + list.joinToString("\n\n")
+                Text(all, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton({
+                    c.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("claude", all))
                 }) { Text("Скопіювати") }
             }
         }

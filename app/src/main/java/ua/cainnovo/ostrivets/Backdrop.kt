@@ -32,6 +32,8 @@ fun Backdrop(e: Event, wave: Color, modifier: Modifier) {
         is NotesEvent -> if (e.notes.isNotEmpty()) Glow(Color(e.current.color), modifier)
         // Світло частинок видно лише на чорному.
         is UploadEvent -> Unit
+        AskEvent -> Unit
+        is AssistantEvent -> Glow(Color(e.note.color), modifier)
         is LiveEvent -> Glow(Color(e.color), modifier)
         is TimerEvent -> Glow(Color(0xFFBA7517), modifier)
         is BriefEvent -> Glow(lerp(Color(e.color), Color.Black, 0.25f), modifier)

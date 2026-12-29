@@ -45,6 +45,12 @@ data class Settings(
     /** Те саме для отримання, у зворотний бік. */
     val download: Boolean = true,
     val uploadApps: Set<String> = UPLOAD_APPS,
+    /** Відповіді й повідомлення Claude і Duet чекають в острівці. */
+    val claude: Boolean = true,
+    /** Робота Duet і голосовий режим, поки тривають. */
+    val claudeLive: Boolean = true,
+    /** Утримання неактивного острівця відкриває поле запитання. */
+    val claudeAsk: Boolean = true,
     /** Легка вібрація на жести острівця. */
     val haptics: Boolean = true,
     val hideFullscreen: Boolean = true,
@@ -108,6 +114,9 @@ object Prefs {
             upload = p.getBoolean("upload", d.upload),
             download = p.getBoolean("download", d.download),
             uploadApps = p.getStringSet("uploadApps", null)?.toSet() ?: d.uploadApps,
+            claude = p.getBoolean("claude", d.claude),
+            claudeLive = p.getBoolean("claudeLive", d.claudeLive),
+            claudeAsk = p.getBoolean("claudeAsk", d.claudeAsk),
             haptics = p.getBoolean("haptics", d.haptics),
             hideFullscreen = p.getBoolean("hideFullscreen", d.hideFullscreen),
             idle = Idle.entries.find { it.name == p.getString("idle", null) } ?: d.idle,
@@ -150,6 +159,9 @@ object Prefs {
             putBoolean("upload", s.upload)
             putBoolean("download", s.download)
             putStringSet("uploadApps", s.uploadApps)
+            putBoolean("claude", s.claude)
+            putBoolean("claudeLive", s.claudeLive)
+            putBoolean("claudeAsk", s.claudeAsk)
             putBoolean("haptics", s.haptics)
             putBoolean("hideFullscreen", s.hideFullscreen)
             putString("idle", s.idle.name)

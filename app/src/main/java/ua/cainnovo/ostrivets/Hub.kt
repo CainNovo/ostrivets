@@ -59,6 +59,7 @@ data class Env(
 object Hub {
     private const val TRANSIENT_MS = 5_000L
     private const val PAUSED_MUSIC_MS = 30_000L
+    private const val ASK = "ask"
 
     private val handler = Handler(Looper.getMainLooper())
     private val _ui = MutableStateFlow(Ui())
@@ -88,6 +89,41 @@ object Hub {
     private var timer: TimerEvent? = null
     private var timerDismissed: String? = null
     private var transient: Event? = null
+
+    val claudeDiagnostics = MutableStateFlow<List<String>>(emptyList())
+
+    /** Робота Duet і голосовий режим, поки тривають. */
+    private val assistants = linkedMapOf<String, AssistantEvent>()
+    private val assistantsDismissed = mutableSetOf<String>()
+
+    /** Відкрито повідомлення Claude: після нього до інших сповіщень не переходимо. */
+    private var assistantOpen = false
+
+    /** Відкрито поле запитання. */
+    private var asking = false
+
+    /** Недописане запитання. */
+    var question = ""
+
+    fun setAssistant(e: AssistantEvent) {
+        assistants[e.note.key] = e
+        refresh()
+    }
+
+    fun removeAssistant(key: String) {
+        liveDismissed -= key
+        if (assistants.remove(key) != null) refresh()
+    }
+
+    fun openAsk() {
+        if (_ui.value.event == null || _ui.value.expanded) return
+        handler.removeCallbacks(endTransient)
+        transient = null
+        asking = true
+        _reply.value = ASK
+        refresh()
+        if (_ui.value.event == AskEvent) _ui.value = _ui.value.copy(expanded = true)
+    }
 
     private var upload: UploadEvent? = null
     private var uploadDismissed = false
@@ -240,6 +276,7 @@ object Hub {
 
     fun clearLive() {
         live.clear()
+        assistants.clear()
         liveDismissed.clear()
         refresh()
     }
@@ -257,6 +294,7 @@ object Hub {
         when (e) {
             is MusicEvent -> musicDismissed = true
             is TimerEvent -> timerDismissed = e.key
+            is AssistantEvent -> if (e.kind.live) liveDismissed += e.note.key else assistantsDismissed += e.version
             is UploadEvent -> {
                 e.note?.let { liveDismissed += it.key }
                 if (upload?.pkg == e.pkg) uploadDismissed = true
@@ -286,6 +324,13 @@ object Hub {
                 !uploadDismissed && moving.none { it.pkg == u.pkg } &&
                     live.values.none { it.pkg == u.pkg && it.up != null && it.key in liveDismissed }
             }?.let(::add)
+            if (s.claude) addAll(
+                notes.filter { it.assist != null && it.pkg !in s.blocked }.map { AssistantEvent(it, it.assist!!) }
+                    .filter { it.version !in assistantsDismissed }
+            )
+            if (s.claudeLive) addAll(
+                assistants.values.filter { it.note.key !in liveDismissed && it.note.pkg !in s.blocked }
+            )
             timer?.takeIf { s.timer && it.key != timerDismissed }?.let(::add)
             music?.takeIf { s.music && musicShown && !musicDismissed }?.let(::add)
         }.sortedBy { LiveText.rank(it) }
@@ -311,6 +356,7 @@ object Hub {
     }
 
     fun endReply() {
+        if (asking) return collapse()
         _reply.value = null
     }
 
@@ -320,8 +366,10 @@ object Hub {
         refresh()
     }
 
-    private fun shownNotes(s: Settings) =
-        if (s.notes) notes.filter { it.pkg !in s.blocked } else emptyList()
+    private fun shownNotes(s: Settings): List<NoteEvent> {
+        if (assistantOpen) return notes.filter { it.key == viewed && it.assist != null }
+        return if (s.notes) notes.filter { it.pkg !in s.blocked && !(s.claude && it.assist != null) } else emptyList()
+    }
 
     /** Показує подію на кілька секунд. Коли острівець схований або розгорнутий, подію пропускаємо й повертаємо false. */
     fun showTransient(e: Event): Boolean {
@@ -352,7 +400,8 @@ object Hub {
     }
 
     fun removeNote(key: String) {
-        if ((transient as? NoteEvent)?.key == key && !_ui.value.expanded) {
+        val shown = (transient as? NoteEvent)?.key ?: (transient as? AssistantEvent)?.note?.key
+        if (shown == key && !_ui.value.expanded) {
             handler.removeCallbacks(endTransient)
             endTransient.run()
         }
@@ -361,7 +410,11 @@ object Hub {
     fun expand() {
         val e = _ui.value.event ?: return
         handler.removeCallbacks(endTransient)
-        val key = (e as? NoteEvent)?.key ?: (e as? NotesEvent)?.notes?.firstOrNull()?.key
+        if (e is AssistantEvent && !e.kind.live && notes.any { it.key == e.note.key }) {
+            assistantOpen = true
+            viewed = e.note.key
+        }
+        val key = (e as? NoteEvent)?.key ?: (e as? AssistantEvent)?.note?.key ?: (e as? NotesEvent)?.notes?.firstOrNull()?.key
         if (key != null && shownNotes(Prefs.now).any { it.key == key }) {
             // Від одного сповіщення можна гортати до інших.
             transient = null
@@ -378,17 +431,23 @@ object Hub {
         _ui.value = _ui.value.copy(expanded = false)
         transient = null
         notesOpen = false
+        assistantOpen = false
+        asking = false
         refresh()
     }
 
     fun swipeUp() {
         if (_ui.value.expanded) return collapse()
         when (val e = _ui.value.event) {
-            null, StatusEvent, is AmbientEvent -> return
+            null, StatusEvent, AskEvent, is AmbientEvent -> return
             is MusicEvent, is TimerEvent, is UploadEvent -> dismiss(e)
             is LiveEvent -> if (e === transient) transient = null else dismiss(e)
             is NotesEvent -> notesDismissed = true
             is MeetingEvent -> return dismissMeeting(e)
+            is AssistantEvent -> {
+                transient = null
+                dismiss(e)
+            }
             is ChargingEvent, is NoteEvent, is BriefEvent -> {
                 handler.removeCallbacks(endTransient)
                 transient = null
@@ -396,6 +455,9 @@ object Hub {
         }
         refresh()
     }
+
+    /** Повідомлення Claude, яке зараз розгорнуто: кружечком його не повторюємо. */
+    private fun Event.isOpenNote() = assistantOpen && (this as? AssistantEvent)?.note?.key == viewed
 
     fun refresh() {
         val s = Prefs.now
@@ -411,6 +473,8 @@ object Hub {
         }
         if (_env.value.hiddenBecause(s) != null) {
             notesOpen = false
+            assistantOpen = false
+            asking = false
             _reply.value = null
             handler.removeCallbacks(endTransient)
             transient = null
@@ -423,19 +487,24 @@ object Hub {
             _ui.value = Ui(call, old.expanded && call != null && call.id == old.event?.id)
             return
         }
-        if (list.isEmpty()) notesOpen = false
+        if (list.isEmpty()) {
+            notesOpen = false
+            assistantOpen = false
+        }
         val incoming = lasting.find { (it as? LiveEvent)?.kind == LiveKind.INCOMING }
         val order = listOfNotNull(
             incoming,
+            if (asking) AskEvent else null,
             transient,
             if (notesOpen) NotesEvent(list, viewed) else null,
         ) + (lasting - setOfNotNull(incoming))
         val event = order.firstOrNull() ?: idle
         // Кружечком стоїть лише те, що триває: дві короткі події поруч нічого не дають.
-        val second = order.drop(1).firstOrNull { it in lasting }
+        val second = order.drop(1).firstOrNull { it in lasting && it.id != event?.id && !(notesOpen && it.isOpenNote()) }
+        if (event != AskEvent) asking = false
         _pending.value = event != null || _waiting.value.isNotEmpty()
         val old = _ui.value
-        if (!notesOpen || list.none { it.key == _reply.value }) _reply.value = null
+        if (!asking && (!notesOpen || list.none { it.key == _reply.value })) _reply.value = null
         _ui.value = Ui(
             event, old.expanded && event != null && event.id == old.event?.id, second,
             short = event != null && event === transient,

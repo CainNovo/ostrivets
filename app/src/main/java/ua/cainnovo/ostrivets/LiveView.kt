@@ -137,6 +137,7 @@ fun BubbleContent(e: Event, size: Dp) {
     val inner = size * 0.62f
     when (e) {
         is LiveEvent -> LiveSign(e, inner)
+        is AssistantEvent -> AppIcon(e.note.icon, inner)
         is UploadEvent -> Icon(
             if (e.up) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down, StreamColor, inner,
             if (e.up) "Надсилання" else "Завантаження",

@@ -53,6 +53,11 @@ object Opener {
                     .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin)
                     .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end),
             )
+            AskEvent -> return
+            is AssistantEvent -> {
+                if (!e.kind.live) openNote(c, e.note) else e.note.open?.let { send(c, it) }.orLaunch(c, e.note.pkg)
+                if (!e.kind.live && !Hub.ui.value.expanded) return Hub.swipeUp()
+            }
             is UploadEvent -> e.note?.open?.let { send(c, it) }.orLaunch(c, e.pkg)
             is NoteEvent -> openNote(c, e)
             is LiveEvent -> e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
@@ -70,6 +75,20 @@ object Opener {
 
     fun join(c: Context, link: String) {
         start(c, Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+        Hub.collapse()
+    }
+
+    /** Передає запитання в застосунок через «Поділитися». Надсилає його вже людина. */
+    fun ask(c: Context, pkg: String, text: String) {
+        if (text.isBlank()) {
+            false.orLaunch(c, pkg)
+        } else {
+            val i = Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(pkg)
+                .putExtra(Intent.EXTRA_TEXT, text.trim()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Не відкрилося: запитання лишається в полі.
+            if (runCatching { c.startActivity(i) }.isFailure) return
+            Hub.question = ""
+        }
         Hub.collapse()
     }
 

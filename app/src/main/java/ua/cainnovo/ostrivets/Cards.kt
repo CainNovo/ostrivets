@@ -91,6 +91,8 @@ fun CardContent(e: Event, rows: List<List<Status>>, status: StatusData, wave: Co
             StatusEvent -> StatusPanel(rows, status)
             is LiveEvent -> LiveCard(e)
             is UploadEvent -> UploadCard(e)
+            AskEvent -> AskCard()
+            is AssistantEvent -> AssistantCard(e)
             is ChargingEvent -> ChargingCard(e)
             is BriefEvent -> BriefCard(e)
             is MeetingEvent -> MeetingCard(e)
