@@ -204,14 +204,13 @@ class IslandService : AccessibilityService() {
                     val g = geometryOf(
                         ui, settings, camera, density, fontScale, resources.displayMetrics.widthPixels, d, measure, around,
                     )
-                    if (ui.expanded) {
-                        listOf(g.card(e, Status.panelRows(settings, d).size))
-                    } else if (ui.peek && e is NoteEvent) {
-                        listOf(g.peek(e))
-                    } else {
-                        val pill = g.pill(e)
-                        listOfNotNull(pill, if (ui.second != null) g.bubble(pill) else null)
-                    }.map { it.toPx(density) }
+                    val pill = g.pill(e)
+                    val boxes = when {
+                        ui.expanded -> listOf(g.card(e, Status.panelRows(settings, d).size))
+                        ui.peek && e is NoteEvent -> listOf(g.peek(e))
+                        else -> listOfNotNull(pill, if (ui.second != null) g.bubble(pill) else null)
+                    }
+                    boxes.map { it.toPx(density) }
                 }
             }.distinctUntilChanged().collectLatest { bounds ->
                 if (bounds == null) {
