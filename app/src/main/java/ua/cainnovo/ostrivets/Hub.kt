@@ -273,11 +273,12 @@ object Hub {
         val all = buildList {
             if (s.live) addAll(
                 live.values.filter { it.key !in liveDismissed && (it.pkg !in s.blocked || it.kind == LiveKind.INCOMING) }
+                    // Відео стискалося, а тепер уже передається: далі видно справжню швидкість.
+                    .filterNot { it.preparing && it.pkg == upload?.pkg }
             )
             // Якщо застосунок сам показує відсоток, він точніший за виміряну швидкість.
             upload?.takeIf { u ->
-                s.upload && !uploadDismissed &&
-                    !(s.live && live.values.any { it.pkg == u.pkg && it.kind == LiveKind.PROGRESS })
+                !uploadDismissed && !(s.live && live.values.any { it.pkg == u.pkg && it.progress != null })
             }?.let(::add)
             timer?.takeIf { s.timer && it.key != timerDismissed }?.let(::add)
             music?.takeIf { s.music && musicShown && !musicDismissed }?.let(::add)

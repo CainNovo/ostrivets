@@ -102,7 +102,10 @@ fun BubbleContent(e: Event, size: Dp) {
     val inner = size * 0.62f
     when (e) {
         is LiveEvent -> LiveSign(e, inner)
-        is UploadEvent -> Icon(R.drawable.ic_arrow_up, StreamColor, inner, "Вивантаження")
+        is UploadEvent -> Icon(
+            if (e.up) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down, StreamColor, inner,
+            if (e.up) "Надсилання" else "Завантаження",
+        )
         is MusicEvent -> {
             val art = e.art
             if (art == null) Icon(R.drawable.ic_music, MusicColor, inner)
@@ -159,7 +162,7 @@ fun LiveCard(e: LiveEvent) = Column {
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(R.drawable.ic_phone, Color.White, 22.dp)
-            Stream(1800, 4.dp, 4.dp, 10.dp, 3f, true, Modifier.weight(1f).height(44.dp), reverse = !up)
+            Stream(1800, 4.dp, 4.dp, 10.dp, if (e.preparing) 0.3f else 3f, true, Modifier.weight(1f).height(44.dp), reverse = !up)
             Icon(R.drawable.ic_cloud, StreamColor, 22.dp)
         }
     }

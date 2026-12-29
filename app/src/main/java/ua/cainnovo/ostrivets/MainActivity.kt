@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity() {
 /** Розділи налаштувань. */
 enum class Page(val title: String) {
     HOME("Острівець"), PERMISSIONS("Дозволи"), NOTES("Сповіщення"), EVENTS("Події"),
-    IDLE("Коли немає подій"), LOOK("Вигляд"), CHECK("Діагностика"), APPS("Застосунки"), UPLOAD("Вивантаження");
+    IDLE("Коли немає подій"), LOOK("Вигляд"), CHECK("Діагностика"), APPS("Застосунки"), UPLOAD("Надсилання й завантаження");
 
     val parent
         get() = when (this) {
@@ -348,12 +348,15 @@ private fun MainScreen(
             Toggle("Низький заряд", s.lowBattery) { v -> set { it.copy(lowBattery = v) } }
             Hint("Живі події: дзвінки, навігація, завантаження та інше, що триває.")
         }
-                Section("Вивантаження") {
-                    Toggle("Показувати, що файл надсилається", s.upload) { v -> set { it.copy(upload = v) } }
-                    if (s.upload) OutlinedButton({ open(Page.UPLOAD) }, Modifier.fillMaxWidth()) { Text("Вибрати застосунки") }
+                Section("Надсилання й завантаження") {
+                    Toggle("Надсилання", s.upload) { v -> set { it.copy(upload = v) } }
+                    Toggle("Завантаження", s.download) { v -> set { it.copy(download = v) } }
+                    if (s.upload || s.download) {
+                        OutlinedButton({ open(Page.UPLOAD) }, Modifier.fillMaxWidth()) { Text("Вибрати застосунки") }
+                    }
                     Hint(
-                        "Потік частинок з'являється, коли у вибраному застосунку телефон активно передає дані. " +
-                            "Рахується трафік усього телефона, тож копіювання фото в хмару теж додасться. " +
+                        "Потік частинок з'являється, коли у вибраному застосунку телефон активно передає чи отримує дані. " +
+                            "Рахується трафік усього телефона. Відео, яке ти дивишся, теж завантаження. " +
                             "Відсоток видно, лише якщо застосунок сам його повідомляє."
                     )
                 }
@@ -498,6 +501,22 @@ private fun MainScreen(
                 }) { Text("Скопіювати") }
             }
         }
+        Section("Перевірка передачі") {
+            val log by UploadWatcher.log.collectAsState()
+            val other by UploadWatcher.other.collectAsState()
+            Hint(
+                "Скільки телефон передав (↑) й отримав (↓) за секунду, поки відкрито вибраний застосунок. " +
+                    "Якщо потік не з'явився або з'явився дарма, скопіюй дані й надішли в чат із Claude."
+            )
+            val all = "v${BuildConfig.VERSION_NAME} надсилання=${s.upload} завантаження=${s.download}\n" +
+                "останній не вибраний застосунок: ${other ?: "немає"}\n" +
+                if (log.isEmpty()) "вимірювань ще не було" else log.joinToString("\n")
+            Text(all, style = MaterialTheme.typography.bodySmall)
+            OutlinedButton({
+                c.getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("transfer", all))
+            }) { Text("Скопіювати") }
+        }
         if (liveInfo.isNotEmpty()) Section("Перевірка живих подій") {
             Hint(
                 "Дзвінки, навігація, завантаження. Якщо щось показується неправильно, скопіюй дані й надішли " +
@@ -631,7 +650,7 @@ private fun UploadAppsScreen(back: () -> Unit) {
     val first = remember { s.uploadApps }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
         TextButton(back) { Text("‹ Назад") }
-        Text("Де показувати вивантаження", style = MaterialTheme.typography.titleLarge)
+        Text("Де показувати потік", style = MaterialTheme.typography.titleLarge)
         val list = apps?.let { all -> remember(all) { all.sortedByDescending { it.pkg in first } } }
         if (list == null) Hint("Завантажую список…")
         else LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {

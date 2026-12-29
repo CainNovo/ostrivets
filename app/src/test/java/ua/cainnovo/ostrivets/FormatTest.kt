@@ -225,24 +225,49 @@ class FormatTest {
         assertEquals(AppKind.OTHER, Apps.kind("x", null))
     }
 
-    @Test fun uploadMeter() {
+    @Test fun transferMeter() {
+        val kb = 1024L
+        var now = 10_000L
+        fun TransferMeter.go(sent: Long, got: Long, times: Int = 1) = repeat(times) {
+            now += 500
+            step(sent * kb, got * kb, now)
+        }
+        // Текст і дрібниці потоку не викликають.
+        val quiet = TransferMeter()
+        quiet.go(8, 30, 20)
+        assertEquals(false, quiet.active)
+
+        // Фото: один короткий сплеск видно щонайменше 2,5 секунди.
+        val photo = TransferMeter()
+        photo.go(180, 5)
+        assertEquals(true, photo.active && photo.up && photo.flowing)
+        photo.go(0, 0, 4)
+        assertEquals(true, photo.active)
+        assertEquals(false, photo.flowing)
+        photo.go(0, 0, 2)
+        assertEquals(false, photo.active)
+
+        // Лічильник, що оновлюється раз на секунду, передачу не перериває.
+        val file = TransferMeter()
+        repeat(6) { file.go(0, 0); file.go(3000, 20) }
+        assertEquals(true, file.active && file.up && file.flowing)
+        assertEquals(18_000 * kb, file.bytes)
+
+        // Завантаження: підтвердження отриманого не видають себе за надсилання.
+        val down = TransferMeter()
+        down.go(90, 4000, 4)
+        assertEquals(true, down.active)
+        assertEquals(false, down.up)
+
+        // Одна картинка під час гортання чату.
+        val picture = TransferMeter()
+        picture.go(5, 1200)
+        picture.go(0, 0, 3)
+        assertEquals(false, picture.active)
+    }
+
+    @Test fun sizes() {
         val mb = 1024 * 1024L
-        val u = UploadMeter()
-        u.step(2 * mb, 1000)
-        assertEquals(false, u.active)
-        // Одна швидка секунда: коротке повідомлення, а не файл.
-        u.step(0, 1000)
-        assertEquals(0L, u.bytes)
-        repeat(2) { u.step(2 * mb, 1000) }
-        assertEquals(true, u.active)
-        assertEquals(4 * mb, u.bytes)
-        repeat(2) { u.step(0, 1000) }
-        assertEquals(true, u.active)
-        assertEquals(false, u.flowing)
-        u.step(mb, 1000)
-        assertEquals(true, u.flowing)
-        repeat(3) { u.step(0, 1000) }
-        assertEquals(false, u.active)
         assertEquals("4,2 МБ", Format.size(42 * mb / 10 + 1))
         assertEquals("48 МБ", Format.size(48 * mb))
         assertEquals("1,5 ГБ", Format.size(1536 * mb))

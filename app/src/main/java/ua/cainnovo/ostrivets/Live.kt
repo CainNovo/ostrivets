@@ -29,6 +29,9 @@ data class LiveEvent(
 ) : Event {
     override val id get() = "live:$key"
 
+    /** Застосунок готує файл до надсилання, наприклад стискає відео. */
+    val preparing get() = kind == LiveKind.PROGRESS && progress == null
+
     val percent get() = progress?.let { "${(it * 100).toInt()}%" }
 
     /** Для навігації: відстань і решта підказки окремо. */

@@ -42,6 +42,8 @@ data class Settings(
     val calendarNoName: Boolean = false,
     /** Потік частинок, поки вибраний застосунок надсилає файл. */
     val upload: Boolean = true,
+    /** Те саме для отримання, у зворотний бік. */
+    val download: Boolean = true,
     val uploadApps: Set<String> = UPLOAD_APPS,
     /** Легка вібрація на жести острівця. */
     val haptics: Boolean = true,
@@ -104,6 +106,7 @@ object Prefs {
             calendarsHidden = p.getStringSet("calendarsHidden", emptySet())!!.toSet(),
             calendarNoName = p.getBoolean("calendarNoName", d.calendarNoName),
             upload = p.getBoolean("upload", d.upload),
+            download = p.getBoolean("download", d.download),
             uploadApps = p.getStringSet("uploadApps", null)?.toSet() ?: d.uploadApps,
             haptics = p.getBoolean("haptics", d.haptics),
             hideFullscreen = p.getBoolean("hideFullscreen", d.hideFullscreen),
@@ -145,6 +148,7 @@ object Prefs {
             putStringSet("calendarsHidden", s.calendarsHidden)
             putBoolean("calendarNoName", s.calendarNoName)
             putBoolean("upload", s.upload)
+            putBoolean("download", s.download)
             putStringSet("uploadApps", s.uploadApps)
             putBoolean("haptics", s.haptics)
             putBoolean("hideFullscreen", s.hideFullscreen)

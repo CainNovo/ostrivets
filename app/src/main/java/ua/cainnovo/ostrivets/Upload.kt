@@ -12,8 +12,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
-/** Телефон активно передає дані, поки відкрито вибраний застосунок. Розмір файлу невідомий. */
+/** Телефон активно передає або отримує дані, поки відкрито вибраний застосунок. Розмір файлу невідомий. */
 data class UploadEvent(
     val pkg: String,
     val app: String,
@@ -22,81 +24,135 @@ data class UploadEvent(
     val speed: Long,
     /** false: передача стихла, острівець ось-ось сховає подію. */
     val flowing: Boolean = true,
+    /** true: від телефона до хмари, false: навпаки. */
+    val up: Boolean = true,
 ) : Event {
     override val id get() = "upload"
     val megabytes get() = speed / (1024f * 1024f)
 }
 
-/** Вирішує за трафіком, чи йде передача. Викликається щосекунди. */
-class UploadMeter {
+/**
+ * Вирішує за трафіком, чи йде передача. Дивиться на останні 3 секунди загалом: система може
+ * оновлювати лічильник раз на секунду, і тоді дані приходять стрибками.
+ */
+class TransferMeter {
+    private class Sample(val at: Long, val sent: Long, val got: Long)
+
+    private val samples = ArrayDeque<Sample>()
+    private var lastFast = 0L
     var active = false
+        private set
+    var up = true
+        private set
+    var flowing = false
         private set
     var bytes = 0L
         private set
     var speed = 0L
         private set
-    val flowing get() = quiet < 2
-    private var fast = 0
-    private var quiet = 0
 
-    fun step(sent: Long, ms: Long) {
-        val rate = sent.coerceAtLeast(0) * 1000 / ms.coerceAtLeast(1)
+    /** [sent] і [got]: байти від попереднього виклику, [now]: мілісекунди. */
+    fun step(sent: Long, got: Long, now: Long, canUp: Boolean = true, canDown: Boolean = true) {
+        samples += Sample(now, sent.coerceAtLeast(0), got.coerceAtLeast(0))
+        while (now - samples.first().at >= WINDOW) samples.removeFirst()
         if (!active) {
-            if (rate < START) return reset()
-            bytes += sent
-            speed = rate
-            active = ++fast >= 2
-            return
+            val recent = samples.filter { now - it.at < BURST }
+            val out = recent.sumOf { it.sent }
+            val into = samples.sumOf { it.got }
+            // Завантаження саме породжує трохи вихідного трафіку: підтвердження отриманого.
+            val isUp = canUp && out >= UP_BURST && out > recent.sumOf { it.got } / 10
+            val isDown = canDown && into >= DOWN_WINDOW && into > samples.sumOf { it.sent } &&
+                samples.count { it.got >= DOWN_STEP } >= 2
+            if (!isUp && !isDown) return
+            active = true
+            up = isUp && (!isDown || out > into)
+            bytes = if (up) out else into
+            lastFast = now
+        } else {
+            val part = if (up) sent else got
+            bytes += part.coerceAtLeast(0)
+            if (part >= if (up) UP_STEP else DOWN_STEP / 4) lastFast = now
         }
-        bytes += sent.coerceAtLeast(0)
-        speed = (speed + rate) / 2
-        quiet = if (rate < STOP) quiet + 1 else 0
-        if (quiet >= 3) reset()
+        flowing = now - lastFast < DRAIN
+        val covered = (now - samples.first().at + STEP).coerceIn(1_000, WINDOW)
+        speed = samples.sumOf { if (up) it.sent else it.got } * 1000 / covered
+        if (now - lastFast >= QUIET) {
+            active = false
+            flowing = false
+            samples.clear()
+        }
     }
 
     fun reset() {
         active = false
+        flowing = false
         bytes = 0
         speed = 0
-        fast = 0
-        quiet = 0
+        samples.clear()
     }
 
     companion object {
-        const val START = 300 * 1024L
-        const val STOP = 60 * 1024L
+        const val STEP = 500L
+        private const val WINDOW = 3_000L
+        private const val BURST = 1_500L
+        private const val DRAIN = 1_800L
+        private const val QUIET = 3_000L
+        private const val UP_BURST = 80 * 1024L
+        private const val UP_STEP = 20 * 1024L
+        private const val DOWN_WINDOW = 900 * 1024L
+        private const val DOWN_STEP = 150 * 1024L
     }
 }
 
 class UploadWatcher(private val c: Context, private val scope: CoroutineScope) {
-    private val meter = UploadMeter()
+    private val meter = TransferMeter()
     private val active = MutableStateFlow(false)
     private var owner = "" to ""
     private val network = c.getSystemService(ConnectivityManager::class.java)
+    private var names = emptySet<String>()
+    private var namesAt = 0L
 
     fun start() {
         scope.launch {
             combine(Hub.env, Prefs.flow, active) { env, s, active ->
-                val chosen = env.app != null && env.app in s.uploadApps
-                if (chosen && !active && owner.first != env.app) owner = env.app!! to name(env.app)
-                s.upload && env.running && env.screenOn && !env.locked && (chosen || active)
+                val app = env.app
+                val chosen = app != null && app in s.uploadApps
+                if (chosen && !active && owner.first != app) owner = app!! to name(app)
+                if (app != null && !chosen && app != c.packageName) other.value = app
+                (s.upload || s.download) && env.running && env.screenOn && !env.locked && (chosen || active)
             }.distinctUntilChanged().collectLatest { needed ->
                 if (!needed) return@collectLatest stop()
-                var last = sent()
-                var at = SystemClock.elapsedRealtime()
+                note("стежу: ${owner.first}")
+                var last = count()
+                var pending = Triple(0L, 0L, SystemClock.elapsedRealtime())
                 while (true) {
-                    delay(1_000)
-                    val now = sent()
+                    delay(TransferMeter.STEP)
+                    val now = count()
                     val time = SystemClock.elapsedRealtime()
                     // Перемкнулися з Wi-Fi на мобільну мережу: лічильник інший, різниця нічого не значить.
-                    val moved = if (now.first == last.first) now.second - last.second else 0
-                    // Дзвінок теж передає дані, але це не файл.
-                    if (Hub.inCall) meter.reset() else meter.step(moved, time - at)
+                    val same = now.names == last.names
+                    val sent = if (same) (now.sent - last.sent).coerceAtLeast(0) else 0
+                    val got = if (same) (now.got - last.got).coerceAtLeast(0) else 0
                     last = now
-                    at = time
+                    val was = meter.active
+                    // Дзвінок теж передає дані, але це не файл.
+                    if (Hub.inCall) meter.reset()
+                    else meter.step(sent, got, time, Prefs.now.upload, Prefs.now.download)
+                    pending = Triple(pending.first + sent, pending.second + got, pending.third)
+                    if (time - pending.third >= 1_000 || was != meter.active) {
+                        val (a, b, _) = pending
+                        val state = when {
+                            Hub.inCall -> "дзвінок"
+                            meter.active -> if (meter.up) "надсилання" else "завантаження"
+                            else -> "замало"
+                        }
+                        if (a + b >= 5 * 1024 || was != meter.active) note("↑${a / 1024} ↓${b / 1024} КБ: $state")
+                        pending = Triple(0L, 0L, time)
+                    }
                     Hub.setUpload(
-                        if (meter.active) UploadEvent(owner.first, owner.second, meter.bytes, meter.speed, meter.flowing)
-                        else null
+                        if (meter.active) UploadEvent(
+                            owner.first, owner.second, meter.bytes, meter.speed, meter.flowing, meter.up,
+                        ) else null
                     )
                     active.value = meter.active
                 }
@@ -110,23 +166,43 @@ class UploadWatcher(private val c: Context, private val scope: CoroutineScope) {
         active.value = false
     }
 
+    private fun note(text: String) {
+        log.value = (log.value + "${LocalTime.now().truncatedTo(ChronoUnit.SECONDS)} $text").takeLast(60)
+    }
+
     private fun name(pkg: String) = runCatching {
         c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault("Вивантаження")
+    }.getOrDefault("Передача")
 
-    /** Мережі й скільки байтів через них пішло. Трафік VPN не рахуємо двічі. */
+    private class Count(val names: Set<String>, val sent: Long, val got: Long)
+
+    /** Скільки байтів пройшло через мережі телефона. Трафік VPN не рахуємо двічі. */
     @Suppress("DEPRECATION")
-    private fun sent(): Pair<Set<String>, Long> {
-        val names = runCatching {
-            network.allNetworks.filter { n ->
-                network.getNetworkCapabilities(n)?.let {
-                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                        it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                } == true
-            }.mapNotNull { network.getLinkProperties(it)?.interfaceName }.toSet()
-        }.getOrDefault(emptySet())
-        val counts = names.map { TrafficStats.getTxBytes(it) }
-        return if (counts.isEmpty() || counts.any { it < 0 }) emptySet<String>() to TrafficStats.getTotalTxBytes()
-        else names to counts.sum()
+    private fun count(): Count {
+        val time = SystemClock.elapsedRealtime()
+        if (names.isEmpty() || time - namesAt > 5_000) {
+            namesAt = time
+            names = runCatching {
+                network.allNetworks.filter { n ->
+                    network.getNetworkCapabilities(n)?.let {
+                        it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                            it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    } == true
+                }.mapNotNull { network.getLinkProperties(it)?.interfaceName }.toSet()
+            }.getOrDefault(emptySet())
+        }
+        val sent = names.map { TrafficStats.getTxBytes(it) }
+        val got = names.map { TrafficStats.getRxBytes(it) }
+        return if (names.isEmpty() || (sent + got).any { it < 0 }) {
+            Count(emptySet(), TrafficStats.getTotalTxBytes(), TrafficStats.getTotalRxBytes())
+        } else Count(names, sent.sum(), got.sum())
+    }
+
+    companion object {
+        /** Остання хвилина вимірювань, лише в пам'яті: для «Діагностики». */
+        val log = MutableStateFlow<List<String>>(emptyList())
+
+        /** Останній відкритий застосунок, якого немає у списку. */
+        val other = MutableStateFlow<String?>(null)
     }
 }

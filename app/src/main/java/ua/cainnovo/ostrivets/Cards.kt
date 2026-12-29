@@ -248,9 +248,9 @@ private fun UploadCard(e: UploadEvent) = Column {
     Row(Modifier.fillMaxWidth().height((78 * text).dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.widthIn(max = 96.dp)) {
             Label(e.app, Soft, 12.sp)
-            Label("Файл", Color.White, 16.sp)
+            Label(if (e.up) "Надіслано" else "Отримано", Color.White, 15.sp)
         }
-        Stream(2400, 6.dp, 6.dp, 15.dp, e.megabytes, e.flowing, Modifier.weight(1f).fillMaxHeight())
+        Stream(2400, 6.dp, 6.dp, 15.dp, e.megabytes, e.flowing, Modifier.weight(1f).fillMaxHeight(), reverse = !e.up)
         Column(Modifier.width((78 * text).dp), horizontalAlignment = Alignment.End) {
             Label(Format.size(bytes.toLong()), StreamColor, 12.sp)
             Label(Format.speed(speed.toLong()), StreamColor, 15.sp)

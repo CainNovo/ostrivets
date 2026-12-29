@@ -129,17 +129,18 @@ class NotifService : NotificationListenerService() {
             ?: named.find { LiveText.isAnswer(it.title) }?.intent
         val hangUp = pending(x, "android.hangUpIntent") ?: pending(x, "android.declineIntent")
             ?: named.find { LiveText.isEnd(it.title) }?.intent
+        val title = x.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
+        val text = x.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().trim()
+        val up = if (max > 0 || waiting) isUp(sbn, title, text) else null
         val kind = when {
             !sbn.isOngoing -> null
             isCall && (callType == 1 || callType == 0 && answer != null) -> LiveKind.INCOMING
             isCall && (callType == 2 || hangUp != null) -> LiveKind.CALL
             n.category == Notification.CATEGORY_NAVIGATION -> LiveKind.NAV
-            max > 0 && !waiting -> LiveKind.PROGRESS
+            max > 0 && !waiting || waiting && up == true -> LiveKind.PROGRESS
             promoted -> LiveKind.OTHER
             else -> null
         }
-        val title = x.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
-        val text = x.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().trim()
         val chip = x.getCharSequence(SHORT_CRITICAL_TEXT)?.toString()?.trim()?.ifEmpty { null }
         if (kind != null || isCall || max > 0 || n.category == Notification.CATEGORY_NAVIGATION) {
             val report = buildString {
@@ -148,7 +149,7 @@ class NotifService : NotificationListenerService() {
                 appendLine("title=$title")
                 appendLine("text=$text")
                 appendLine("sub=${x.getCharSequence(Notification.EXTRA_SUB_TEXT)} chip=$chip")
-                appendLine("progress=$done/$max waiting=$waiting largeIcon=${n.getLargeIcon() != null}")
+                appendLine("progress=$done/$max waiting=$waiting up=$up largeIcon=${n.getLargeIcon() != null}")
                 appendLine("chronometer=${x.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)} when-now=${n.`when` - System.currentTimeMillis()}")
                 append("actions=${n.actions?.map { it.title }} answer=${answer != null} hangUp=${hangUp != null}")
             }
@@ -176,7 +177,7 @@ class NotifService : NotificationListenerService() {
             answer = answer,
             hangUp = hangUp,
             open = n.contentIntent,
-            up = if (kind == LiveKind.PROGRESS) isUp(sbn, title, text) else null,
+            up = up.takeIf { kind == LiveKind.PROGRESS },
             color = when (kind) {
                 LiveKind.INCOMING, LiveKind.CALL -> 0xFF639922.toInt()
                 LiveKind.NAV -> 0xFF1D9E75.toInt()

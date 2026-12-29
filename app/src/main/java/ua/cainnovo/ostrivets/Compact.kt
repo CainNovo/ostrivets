@@ -91,7 +91,7 @@ class CompactSize(
     fun stream(e: Event): Pair<Float, Float>? {
         val right = when {
             e is UploadEvent -> ICON
-            e is LiveEvent && e.up != null -> m.width(e.percent.orEmpty(), 13f)
+            e is LiveEvent && e.up != null -> e.percent?.let { m.width(it, 13f) } ?: ICON
             else -> return null
         }
         val sign = if (badge) BADGE + GAP else 0f
