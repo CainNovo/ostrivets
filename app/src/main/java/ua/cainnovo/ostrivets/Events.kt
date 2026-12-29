@@ -79,8 +79,6 @@ data class NoteEvent(
     val color: Int = 0xFF378ADD.toInt(),
     /** Назва застосунку: для вигляду «Лише застосунок». */
     val app: String = "",
-    /** Сповіщення Claude або Duet. */
-    val assist: Assist? = null,
 ) : Event {
     override val id get() = "note:$key"
 }

@@ -59,12 +59,6 @@ class CompactSize(
             LiveKind.DONE -> ICON to m.width("Готово", 13f)
             LiveKind.OTHER -> ICON to block(e.chip ?: e.title.ifBlank { e.text })
         }
-        AskEvent -> 0f to 0f
-        is AssistantEvent -> {
-            val (name, text) = e.parts(s)
-            val left = ICON + if (name == null) 0f else GAP + block(name)
-            left to minOf(block(text), maxOf(left, NOTE_TEXT))
-        }
         is UploadEvent -> ICON + STREAM to ICON + STREAM
         StatusEvent -> side(s.left) to side(s.right)
         is MusicEvent -> ICON + GAP + block(e.title) to

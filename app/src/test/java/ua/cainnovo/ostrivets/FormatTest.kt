@@ -273,25 +273,6 @@ class FormatTest {
         assertEquals("1,5 ГБ", Format.size(1536 * mb))
     }
 
-    @Test fun assistant() {
-        assertEquals(Assist.ANSWER, Assist.of("com.anthropic.claude", "completion"))
-        assertEquals(Assist.CODE, Assist.of("com.anthropic.claude", "bogosort"))
-        assertEquals(Assist.DUET, Assist.of("com.anthropic.aibo", "bogosort"))
-        assertEquals(Assist.WORKING, Assist.of("com.anthropic.aibo", "aibo_activity_v3"))
-        assertNull(Assist.of("com.anthropic.claude", "marketing"))
-        assertNull(Assist.of("x", "completion"))
-        val note = NoteEvent("k", "com.anthropic.claude", "План поїздки", "Ось маршрут", null, null, false, app = "Claude")
-        val e = AssistantEvent(note, Assist.ANSWER)
-        assertEquals("План поїздки" to "Ось маршрут", e.parts(Settings()))
-        assertEquals("Відповідь готова" to "Ось маршрут", e.copy(note = note.copy(sender = "Claude")).parts(Settings()))
-        assertEquals(null to "Відповідь готова", e.parts(Settings(compactText = false)))
-        assertEquals(null to "Claude", e.parts(Settings().withPrivacy(note.pkg, Privacy.APP_ONLY)))
-        val work = AssistantEvent(note.copy(sender = "Claude", text = "Збираю огляд"), Assist.WORKING)
-        assertEquals("Виконує" to "Збираю огляд", work.parts(Settings()))
-        assertEquals(true, LiveText.rank(e) < LiveText.rank(work))
-        assertEquals(false, e.version == e.copy(note = note.copy(time = 5)).version)
-    }
-
     @Test fun transferMerge() {
         val measured = UploadEvent("t", "Telegram", bytes = 5_000_000, speed = 1_048_576, flowing = false)
         val note = LiveEvent(LiveKind.PROGRESS, "k", "t", "Telegram", "Надсилання відео…", up = true)

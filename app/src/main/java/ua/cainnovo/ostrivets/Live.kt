@@ -81,8 +81,6 @@ object LiveText {
         is TimerEvent -> 3
         is UploadEvent -> 4
         is MusicEvent -> 6
-        // Непрочитане важливіше за роботу, що триває сама.
-        is AssistantEvent -> if (e.kind.live) 8 else 7
-        else -> 9
+        else -> 7
     }
 }

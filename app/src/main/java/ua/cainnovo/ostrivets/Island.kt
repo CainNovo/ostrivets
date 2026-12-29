@@ -175,10 +175,6 @@ fun Island(camera: Camera) {
             if (event is MusicEvent) {
                 Waves(wave, event.playing && p < 1f, Modifier.matchParentSize().alpha((1 - p * 2).coerceAtLeast(0f)))
             }
-            val working = (event as? AssistantEvent)?.takeIf { it.kind.live }
-            if (working != null && !ui.expanded) {
-                WorkLine(Color(working.note.color), Modifier.matchParentSize().alpha((1 - p * 2).coerceAtLeast(0f)))
-            }
             // Нова подія проступає, поки стара гасне. Оновлення тієї самої події не анімуються.
             AnimatedContent(
                 ui,
@@ -350,10 +346,6 @@ private fun rememberOpenApp(): () -> Unit {
         {
             Hub.ui.value.event?.let {
                 view.feel(HapticFeedbackConstants.LONG_PRESS)
-                val idle = it == StatusEvent || it is AmbientEvent || it is NotesEvent && it.notes.size > 1
-                if (idle && !Hub.ui.value.expanded && Prefs.now.claudeAsk && Assist.installed(context).isNotEmpty()) {
-                    return@let Hub.openAsk()
-                }
                 Opener.open(context, it)
             }
         }
@@ -376,11 +368,6 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                 is MusicEvent -> {
                     Art(e.art, 20.dp, 5.dp)
                     Lines(e.title, Color.White, lines)
-                }
-                AskEvent -> Unit
-                is AssistantEvent -> {
-                    AppIcon(e.note.icon, 20.dp)
-                    e.parts(s).first?.let { Lines(it, Color.White, lines) }
                 }
                 is UploadEvent -> Icon(R.drawable.ic_phone, Color.White, 18.dp, if (e.up) "Надсилання" else "Завантаження")
                 is MeetingEvent -> {
@@ -425,13 +412,6 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                 is MusicEvent -> {
                     if (e.artist.isNotBlank()) Lines(e.artist, Muted, lines, TextAlign.End)
                     PlayIcon(e.playing, 20.dp)
-                }
-                AskEvent -> Unit
-                is AssistantEvent -> {
-                    val (name, text) = e.parts(s)
-                    val since = e.startedAt
-                    if (text.isEmpty() && since != null) Label(elapsed(since), Muted)
-                    else Lines(text, if (name == null) Color.White else Muted, lines, TextAlign.End)
                 }
                 is UploadEvent -> CloudSign(e.percent, 20.dp, 6.8.dp)
                 is MeetingEvent -> meetingLeft(e).let { Label(it, if (it == "зараз") MeetingColor else Color.White) }

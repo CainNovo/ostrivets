@@ -68,11 +68,7 @@ class NotifService : NotificationListenerService() {
         follow(sbn)
         publishNotes(first && sbn.key in shade)
         if (sbn.packageName in CLOCKS && handleClock(sbn)) return
-        if (shouldShow(sbn, rankingMap, first)) {
-            val note = toNote(sbn)
-            val kind = note.assist?.takeIf { it.enabled(Prefs.now) }
-            Hub.showTransient(if (kind == null) note else AssistantEvent(note, kind))
-        }
+        if (shouldShow(sbn, rankingMap, first)) Hub.showTransient(toNote(sbn))
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
@@ -82,14 +78,7 @@ class NotifService : NotificationListenerService() {
         Hub.removeTimer(sbn.key)
         Hub.removeNote(sbn.key)
         Hub.removeLive(sbn.key)
-        Hub.removeAssistant(sbn.key)
     }
-
-    private fun assist(sbn: StatusBarNotification) = Assist.of(sbn.packageName, sbn.notification.channelId)
-
-    /** Робота Duet або голосовий режим, які показуємо окремо. */
-    private fun isLiveAssist(sbn: StatusBarNotification) =
-        assist(sbn)?.let { it.live && it.enabled(Prefs.now) } == true
 
     /** Список для острівця: лише те, що можна змахнути, без плеєра й порожніх. */
     private fun keep(sbn: StatusBarNotification) {
@@ -98,7 +87,7 @@ class NotifService : NotificationListenerService() {
         val empty = x.getCharSequence(Notification.EXTRA_TITLE).isNullOrBlank() &&
             x.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank()
         if (!sbn.isClearable || empty || sbn.packageName == packageName ||
-            x.containsKey(Notification.EXTRA_MEDIA_SESSION) || isTransfer(sbn) || isLiveAssist(sbn)
+            x.containsKey(Notification.EXTRA_MEDIA_SESSION) || isTransfer(sbn)
         ) {
             shade -= sbn.key
         } else {
@@ -118,37 +107,8 @@ class NotifService : NotificationListenerService() {
 
     /** Постійні сповіщення: дзвінок, навігація, прогрес, інше живе. */
     private fun follow(sbn: StatusBarNotification) {
-        if (sbn.packageName == Assist.CLAUDE_APP || sbn.packageName == Assist.DUET_APP) reportAssist(sbn)
-        val summary = sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
-        if (isLiveAssist(sbn) && !summary) {
-            val n = sbn.notification
-            Hub.removeLive(sbn.key)
-            Hub.setAssistant(
-                AssistantEvent(
-                    toNote(sbn), assist(sbn)!!,
-                    n.`when`.takeIf { it > 0 && n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER) },
-                )
-            )
-            return
-        }
         val e = live(sbn)
         if (e == null) Hub.removeLive(sbn.key) else Hub.setLive(e)
-    }
-
-    /** Останні сповіщення Claude і Duet, лише в пам'яті: для «Діагностики». */
-    private fun reportAssist(sbn: StatusBarNotification) {
-        val n = sbn.notification
-        val x = n.extras
-        val report = buildString {
-            appendLine("${sbn.packageName} канал=${n.channelId} вид=${assist(sbn)}")
-            appendLine("триває=${sbn.isOngoing} змахується=${sbn.isClearable} прапорці=${n.flags} категорія=${n.category}")
-            appendLine("назва=${x.getCharSequence(Notification.EXTRA_TITLE)}")
-            appendLine("текст=${x.getCharSequence(Notification.EXTRA_TEXT)?.take(120)}")
-            appendLine("додатково=${x.getCharSequence(Notification.EXTRA_SUB_TEXT)} коротко=${x.getCharSequence(SHORT_CRITICAL_TEXT)}")
-            append("прогрес=${x.getInt(Notification.EXTRA_PROGRESS)}/${x.getInt(Notification.EXTRA_PROGRESS_MAX)} ")
-            append("кнопки=${n.actions?.map { "${it.title}${if (it.remoteInputs.isNullOrEmpty()) "" else " (текст)"}" }}")
-        }
-        Hub.claudeDiagnostics.value = (Hub.claudeDiagnostics.value - report + report).takeLast(8)
     }
 
     private fun live(sbn: StatusBarNotification): LiveEvent? {
@@ -281,7 +241,7 @@ class NotifService : NotificationListenerService() {
         val s = Prefs.now
         val n = sbn.notification
         if (!s.notes || sbn.packageName == packageName || sbn.packageName in s.blocked) return false
-        if (sbn.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0 || isTransfer(sbn) || isLiveAssist(sbn)) return false
+        if (sbn.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0 || isTransfer(sbn)) return false
         if (!first && n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0) return false
         if (n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return false
         when (n.category) {
@@ -318,7 +278,6 @@ class NotifService : NotificationListenerService() {
             photo = photo(n),
             color = color(sbn.packageName, icon(sbn)),
             app = appName(sbn.packageName),
-            assist = assist(sbn)?.takeIf { !it.live },
         )
     }
 

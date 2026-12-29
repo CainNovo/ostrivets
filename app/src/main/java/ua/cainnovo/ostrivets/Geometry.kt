@@ -116,8 +116,6 @@ class Geometry(
                     if (call) 56f else if (e.actions.isEmpty()) 0f else 50f
             }
             is TimerEvent -> if (e.actions.isEmpty()) 96f else 142f
-            AskEvent -> 116f
-            is AssistantEvent -> 20f + 58 * text + if (e.note.actions.none { !it.reply }) 0f else 50f
             is UploadEvent -> 64f + 100 * text
             is BriefEvent -> 20f + 58 * text + if (e.kind == BriefKind.LOW_BATTERY) 50f else 0f
             is MeetingEvent -> 70f + (58 + if (e.place.isEmpty()) 0 else 18) * text
