@@ -55,9 +55,7 @@ class CompactSize(
             LiveKind.INCOMING -> ICON + GAP + block(e.title) to m.width("дзвонить", 12f)
             LiveKind.CALL -> ICON + GAP + (if (e.startedAt == null) block(e.title) else m.width("00:00", 13f)) to ICON
             LiveKind.NAV -> ICON + GAP + m.width(e.distance ?: "", 13f) to block(e.street)
-            LiveKind.PROGRESS ->
-                if (e.up == null) ICON to m.width("100%", 13f)
-                else ICON + STREAM to m.width("100%", 13f) + STREAM
+            LiveKind.PROGRESS -> ICON to m.width("100%", 13f)
             LiveKind.DONE -> ICON to m.width("Готово", 13f)
             LiveKind.OTHER -> ICON to block(e.chip ?: e.title.ifBlank { e.text })
         }
@@ -87,16 +85,12 @@ class CompactSize(
         }
     }
 
-    /** Скільки від країв вмісту займають значки й відсоток; між ними тече потік. null: потоку немає. */
+    /** Скільки від країв вмісту займають телефон і хмара; між ними тече потік. null: потоку немає. */
     fun stream(e: Event): Pair<Float, Float>? {
-        val right = when {
-            e is UploadEvent -> ICON
-            e is LiveEvent && e.up != null -> e.percent?.let { m.width(it, 13f) } ?: ICON
-            else -> return null
-        }
+        if (e !is UploadEvent) return null
         val sign = if (badge) BADGE + GAP else 0f
         val onLeft = badge && badgeLeft(e)
-        return ICON + 3f + (if (onLeft) sign else 0f) to right + 3f + (if (onLeft) 0f else sign)
+        return ICON + 3f + (if (onLeft) sign else 0f) to ICON + 3f + (if (onLeft) 0f else sign)
     }
 
     /** Найменша ширина, за якої текст вміщується в [lines] рядків. */

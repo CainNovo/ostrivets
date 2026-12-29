@@ -103,8 +103,8 @@ object Hub {
         refresh()
     }
 
-    fun dismissUpload() {
-        uploadDismissed = true
+    fun dismissUpload(e: UploadEvent) {
+        dismiss(e)
         _ui.value = _ui.value.copy(expanded = false)
         refresh()
     }
@@ -257,7 +257,10 @@ object Hub {
         when (e) {
             is MusicEvent -> musicDismissed = true
             is TimerEvent -> timerDismissed = e.key
-            is UploadEvent -> uploadDismissed = true
+            is UploadEvent -> {
+                e.note?.let { liveDismissed += it.key }
+                if (upload?.pkg == e.pkg) uploadDismissed = true
+            }
             is LiveEvent -> if (e.kind != LiveKind.INCOMING) liveDismissed += e.key
             else -> Unit
         }
@@ -271,14 +274,17 @@ object Hub {
     /** Усе, що триває, за важливістю. Вибране людиною стоїть першим. */
     private fun lasting(s: Settings): List<Event> {
         val all = buildList {
-            if (s.live) addAll(
-                live.values.filter { it.key !in liveDismissed && (it.pkg !in s.blocked || it.kind == LiveKind.INCOMING) }
-                    // Відео стискалося, а тепер уже передається: далі видно справжню швидкість.
-                    .filterNot { it.preparing && it.pkg == upload?.pkg }
-            )
-            // Якщо застосунок сам показує відсоток, він точніший за виміряну швидкість.
+            val shown = if (!s.live) emptyList() else live.values.filter {
+                it.key !in liveDismissed && (it.pkg !in s.blocked || it.kind == LiveKind.INCOMING)
+            }
+            val (moving, rest) = shown.partition { it.kind == LiveKind.PROGRESS && it.up != null }
+            addAll(rest)
+            moving.groupBy { it.pkg }.values.forEach { list ->
+                list.forEachIndexed { i, note -> add(UploadEvent.of(note, upload, i)) }
+            }
             upload?.takeIf { u ->
-                !uploadDismissed && !(s.live && live.values.any { it.pkg == u.pkg && it.progress != null })
+                !uploadDismissed && moving.none { it.pkg == u.pkg } &&
+                    live.values.none { it.pkg == u.pkg && it.up != null && it.key in liveDismissed }
             }?.let(::add)
             timer?.takeIf { s.timer && it.key != timerDismissed }?.let(::add)
             music?.takeIf { s.music && musicShown && !musicDismissed }?.let(::add)

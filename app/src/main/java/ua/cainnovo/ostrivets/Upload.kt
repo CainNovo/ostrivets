@@ -15,20 +15,45 @@ import kotlinx.coroutines.launch
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
-/** Телефон активно передає або отримує дані, поки відкрито вибраний застосунок. Розмір файлу невідомий. */
+/**
+ * Передача файлу. Її видно за трафіком телефона, за сповіщенням застосунку або за обома.
+ * Відсоток знає лише сповіщення, мегабайти й швидкість лише вимірювання.
+ */
 data class UploadEvent(
     val pkg: String,
     val app: String,
-    val bytes: Long,
+    val bytes: Long = 0,
     /** Байтів на секунду. */
-    val speed: Long,
+    val speed: Long = 0,
     /** false: передача стихла, острівець ось-ось сховає подію. */
     val flowing: Boolean = true,
     /** true: від телефона до хмари, false: навпаки. */
     val up: Boolean = true,
+    val percent: Int? = null,
+    /** Сповіщення застосунку про цю передачу. */
+    val note: LiveEvent? = null,
+    /** Номер, якщо застосунок веде кілька передач одразу. */
+    val number: Int = 0,
 ) : Event {
-    override val id get() = "upload"
-    val megabytes get() = speed / (1024f * 1024f)
+    override val id get() = "transfer:$pkg:$number"
+
+    /** Застосунок готує файл, наприклад стискає відео. */
+    val preparing get() = note != null && percent == null && bytes == 0L
+
+    /** Швидкість для потоку, МБ/с. Без вимірювання потік тече рівно. */
+    val pace get() = if (preparing) 0.3f else if (bytes == 0L) 3f else speed / (1024f * 1024f)
+
+    companion object {
+        /** Сповіщення й вимірювання того самого застосунку стають однією подією. */
+        fun of(note: LiveEvent, measured: UploadEvent?, number: Int): UploadEvent {
+            val same = measured?.takeIf { it.pkg == note.pkg && it.up == note.up && number == 0 }
+            return UploadEvent(
+                note.pkg, note.title.ifBlank { note.text }, same?.bytes ?: 0, same?.speed ?: 0,
+                flowing = true, up = note.up == true, percent = note.progress?.let { (it * 100).toInt() },
+                note = note, number = number,
+            )
+        }
+    }
 }
 
 /**

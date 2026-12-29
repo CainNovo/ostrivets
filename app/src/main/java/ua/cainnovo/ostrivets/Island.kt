@@ -200,8 +200,8 @@ fun Island(camera: Camera) {
                         val ends = g.stream(e)
                         if (ends != null && alpha > 0f) Stream(
                             1300, (Geometry.EDGE + ends.first).dp, (Geometry.EDGE + ends.second).dp, (s.heightDp * 0.14f).dp,
-                            (e as? UploadEvent)?.megabytes ?: if ((e as? LiveEvent)?.preparing == true) 0.3f else 3f, (e as? UploadEvent)?.flowing ?: true,
-                            Modifier.matchParentSize(), reverse = (e as? LiveEvent)?.up == false || (e as? UploadEvent)?.up == false, hole = g.holeIn(pill),
+                            (e as? UploadEvent)?.pace ?: 3f, (e as? UploadEvent)?.flowing ?: true,
+                            Modifier.matchParentSize(), reverse = (e as? UploadEvent)?.up == false, hole = g.holeIn(pill),
                         )
                         Compact(
                             e, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), g.lines,
@@ -413,7 +413,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                     if (e.artist.isNotBlank()) Lines(e.artist, Muted, lines, TextAlign.End)
                     PlayIcon(e.playing, 20.dp)
                 }
-                is UploadEvent -> Icon(R.drawable.ic_cloud, StreamColor, 20.dp)
+                is UploadEvent -> CloudSign(e.percent, 20.dp, 6.8.dp)
                 is MeetingEvent -> meetingLeft(e).let { Label(it, if (it == "зараз") MeetingColor else Color.White) }
                 is BriefEvent -> Label(e.short, if (e.kind == BriefKind.LOW_BATTERY || e.alert != null) Color(e.color) else Color.White)
                 is ChargingEvent -> Label("${e.percent}%", ChargeColor)
@@ -421,7 +421,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                     LiveKind.INCOMING -> Label("дзвонить", ChargeColor, 12.sp)
                     LiveKind.CALL -> if (e.hangUp != null) Icon(R.drawable.ic_call_end, EndColor, 20.dp, "Завершити")
                     LiveKind.NAV -> Lines(e.street, Muted, lines, TextAlign.End)
-                    LiveKind.PROGRESS -> e.percent?.let { Label(it, Color.White) } ?: Icon(R.drawable.ic_cloud, StreamColor, 20.dp)
+                    LiveKind.PROGRESS -> Label(e.percent.orEmpty(), Color.White)
                     LiveKind.DONE -> Label("Готово", ChargeColor)
                     LiveKind.OTHER -> Lines(e.chip ?: e.title.ifBlank { e.text }, Color.White, lines, TextAlign.End)
                 }

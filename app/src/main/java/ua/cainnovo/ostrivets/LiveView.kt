@@ -1,6 +1,8 @@
 package ua.cainnovo.ostrivets
 
 import android.app.PendingIntent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,9 +15,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,15 +30,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -61,6 +71,31 @@ fun Ring(part: Float, color: Color, size: Dp, inside: @Composable () -> Unit) =
         }
         inside()
     }
+
+/**
+ * Хмара. Без відсотка суцільна. З відсотком темніє й заповнюється знизу, щоб біле число читалося.
+ * Розмір [text] у dp: число має вміститися за будь-якого розміру шрифту в телефоні.
+ */
+@Composable
+fun CloudSign(percent: Int?, size: Dp, text: Dp) {
+    val known by animateFloatAsState(if (percent == null) 0f else 1f, tween(350), label = "cloud")
+    val level by animateFloatAsState((percent ?: 0) / 100f, tween(700), label = "level")
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Icon(R.drawable.ic_cloud, lerp(StreamColor, Color(0xFF143B3E), known), size, if (percent == null) "Хмара" else null)
+        if (known > 0f) Box(
+            Modifier.alpha(known).drawWithContent {
+                // У значку 24×24 сама хмара займає висоту від 4 до 20.
+                clipRect(top = this.size.height * (20 - 16 * level) / 24) { this@drawWithContent.drawContent() }
+            }
+        ) { Icon(R.drawable.ic_cloud, Color(0xFF1D8A90), size) }
+        if (percent != null) Text(
+            "$percent%",
+            Modifier.wrapContentSize(unbounded = true).offset(y = size * 0.045f).alpha(known),
+            color = Color.White, softWrap = false, maxLines = 1, fontWeight = FontWeight.Medium,
+            fontSize = with(LocalDensity.current) { (if (percent > 99) text * 0.84f else text).toSp() },
+        )
+    }
+}
 
 /** Скільки вже триває, наприклад дзвінок. */
 @Composable
@@ -89,7 +124,7 @@ fun LiveSign(e: LiveEvent, size: Dp) {
             )
         }
         LiveKind.PROGRESS -> Ring(e.progress ?: 0f, Color(e.color), size) {
-            Icon(if (e.up == true) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down, Color.White, size * 0.6f, "Прогрес")
+            Icon(R.drawable.ic_arrow_down, Color.White, size * 0.6f, "Прогрес")
         }
         LiveKind.DONE -> AlertSign(AlertState.CLEAR, size)
         LiveKind.OTHER -> AppIcon(e.icon, size)
@@ -157,14 +192,6 @@ fun LiveCard(e: LiveEvent) = Column {
             }
         }
         e.percent?.let { Label(it, Color.White, 18.sp) }
-    }
-    e.up?.let { up ->
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(R.drawable.ic_phone, Color.White, 22.dp)
-            Stream(1800, 4.dp, 4.dp, 10.dp, if (e.preparing) 0.3f else 3f, true, Modifier.weight(1f).height(44.dp), reverse = !up)
-            Icon(R.drawable.ic_cloud, StreamColor, 22.dp)
-        }
     }
     e.progress?.let { p ->
         Spacer(Modifier.height(8.dp))

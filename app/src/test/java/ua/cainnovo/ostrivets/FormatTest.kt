@@ -273,6 +273,24 @@ class FormatTest {
         assertEquals("1,5 ГБ", Format.size(1536 * mb))
     }
 
+    @Test fun transferMerge() {
+        val measured = UploadEvent("t", "Telegram", bytes = 5_000_000, speed = 1_048_576, flowing = false)
+        val note = LiveEvent(LiveKind.PROGRESS, "k", "t", "Telegram", "Надсилання відео…", up = true)
+        // Стискання, передача без сповіщення й передача з відсотком: одна подія, острівець не перемикається.
+        val preparing = UploadEvent.of(note, null, 0)
+        val moving = UploadEvent.of(note.copy(progress = 0.42f), measured, 0)
+        assertEquals(measured.id, preparing.id)
+        assertEquals(measured.id, moving.id)
+        assertEquals(true, preparing.preparing)
+        assertEquals(false, moving.preparing)
+        assertEquals(42, moving.percent)
+        assertEquals(1f, moving.pace, 0.01f)
+        assertEquals(true, moving.flowing)
+        // Друга передача того самого застосунку й інший напрямок вимірювання собі не беруть.
+        assertEquals(0L, UploadEvent.of(note, measured, 1).bytes)
+        assertEquals(0L, UploadEvent.of(note.copy(up = false), measured, 0).bytes)
+    }
+
     @Test fun transferNote() {
         assertEquals(true, LiveText.isTransfer(0, 100, true, true))
         assertEquals(true, LiveText.isTransfer(11, 100, false, null))

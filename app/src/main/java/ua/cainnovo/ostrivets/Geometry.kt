@@ -112,11 +112,11 @@ class Geometry(
             is MusicEvent -> if (e.durationMs > 0) 94f + 34 * text else 64f + 20 * text
             is LiveEvent -> {
                 val call = e.kind == LiveKind.CALL || e.kind == LiveKind.INCOMING
-                20f + 58 * text + (if (e.progress != null) 14f else 0f) + (if (e.up != null) 48f else 0f) +
+                20f + 58 * text + (if (e.progress != null) 14f else 0f) +
                     if (call) 56f else if (e.actions.isEmpty()) 0f else 50f
             }
             is TimerEvent -> if (e.actions.isEmpty()) 96f else 142f
-            is UploadEvent -> 68f + 78 * text
+            is UploadEvent -> 64f + 100 * text
             is BriefEvent -> 20f + 58 * text + if (e.kind == BriefKind.LOW_BATTERY) 50f else 0f
             is MeetingEvent -> 70f + (58 + if (e.place.isEmpty()) 0 else 18) * text
             is ChargingEvent -> 20f + 66 * text

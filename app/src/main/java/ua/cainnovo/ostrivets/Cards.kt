@@ -245,18 +245,27 @@ private fun UploadCard(e: UploadEvent) = Column {
     // Цифри доростають плавно, а не стрибають щосекунди.
     val bytes by animateFloatAsState(e.bytes.toFloat(), tween(900, easing = LinearEasing), label = "bytes")
     val speed by animateFloatAsState(e.speed.toFloat(), tween(900, easing = LinearEasing), label = "speed")
+    val context = LocalContext.current
     Row(Modifier.fillMaxWidth().height((78 * text).dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.widthIn(max = 96.dp)) {
+        Column(Modifier.widthIn(max = 104.dp)) {
             Label(e.app, Soft, 12.sp)
-            Label(if (e.up) "Надіслано" else "Отримано", Color.White, 15.sp)
+            Label(if (e.preparing) "Готується" else if (e.up) "Надіслано" else "Отримано", Color.White, 15.sp)
         }
-        Stream(2400, 6.dp, 6.dp, 15.dp, e.megabytes, e.flowing, Modifier.weight(1f).fillMaxHeight(), reverse = !e.up)
-        Column(Modifier.width((78 * text).dp), horizontalAlignment = Alignment.End) {
-            Label(Format.size(bytes.toLong()), StreamColor, 12.sp)
-            Label(Format.speed(speed.toLong()), StreamColor, 15.sp)
-        }
+        Stream(2400, 6.dp, 6.dp, 15.dp, e.pace, e.flowing, Modifier.weight(1f).fillMaxHeight(), reverse = !e.up)
+        CloudSign(e.percent, 48.dp, 13.dp)
     }
-    Row(Modifier.fillMaxWidth()) { GlassButton("Приховати") { Hub.dismissUpload() } }
+    Box(Modifier.fillMaxWidth().height((22 * text).dp), contentAlignment = Alignment.TopStart) {
+        Label(
+            if (e.bytes > 0) "${Format.size(bytes.toLong())} · ${Format.speed(speed.toLong())}"
+            else e.note?.text.orEmpty().takeIf { it != e.app }.orEmpty(),
+            Soft, 13.sp,
+        )
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val actions = e.note?.actions.orEmpty().take(2)
+        actions.forEach { a -> GlassButton(a.title) { Opener.send(context, a.intent) } }
+        GlassButton("Приховати") { Hub.dismissUpload(e) }
+    }
 }
 
 @Composable
