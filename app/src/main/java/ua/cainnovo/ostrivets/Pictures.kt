@@ -9,9 +9,12 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Parcelable
+import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.Executors
 
 /** Фото або наліпка з повідомлення. */
@@ -26,30 +29,41 @@ class Picture(val bitmap: Bitmap, val sticker: Boolean) {
  */
 class Pictures(private val c: Context, private val ready: (key: String) -> Unit) {
     private class Source(val id: String, val uri: Uri?, val sticker: Boolean, val read: () -> Bitmap?)
-    private class Slot(val id: String, var picture: Picture? = null)
+
+    /** [message]: час повідомлення. Поки він той самий, прочитане фото лишається. */
+    private class Slot(val id: String, val message: Long, var picture: Picture?)
 
     private val slots = mutableMapOf<String, Slot>()
+
+    /** Що вже записано в журнал, щоб оновлення того самого сповіщення не повторювалися. */
+    private val noted = mutableMapOf<String, String>()
     private val main = Handler(Looper.getMainLooper())
 
     // Файл може ще завантажуватися, і читання тоді чекає: одне повільне фото не затримує інших.
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "pictures").apply { isDaemon = true } }
 
-    fun of(sbn: StatusBarNotification): Picture? = slots[sbn.key]?.takeIf { it.id == source(sbn)?.id }?.picture
+    fun of(sbn: StatusBarNotification): Picture? =
+        slots[sbn.key]?.takeIf { it.message == message(sbn) }?.picture
 
     fun load(sbn: StatusBarNotification) {
         val s = source(sbn)
+        val at = message(sbn)
+        note(sbn, s, at)
+        // Те саме повідомлення: застосунок міг оновити сповіщення й прибрати або змінити посилання.
+        val old = slots[sbn.key]?.takeIf { it.message == at }
         if (s == null) {
-            slots -= sbn.key
+            if (old == null) slots -= sbn.key
             return
         }
-        if (slots[sbn.key]?.id == s.id) return
-        val slot = Slot(s.id)
+        if (old?.id == s.id) return
+        val slot = Slot(s.id, at, old?.picture)
         slots[sbn.key] = slot
+        val started = SystemClock.elapsedRealtime()
         pool.execute {
             val result = runCatching { s.read() }
             main.post {
                 val b = result.getOrNull()
-                report(sbn.packageName, b, result.exceptionOrNull())
+                report(sbn.packageName, b, result.exceptionOrNull(), SystemClock.elapsedRealtime() - started)
                 if (slots[sbn.key] !== slot || b == null) return@post
                 slot.picture = Picture(b, s.sticker && b.hasAlpha())
                 ready(sbn.key)
@@ -59,6 +73,7 @@ class Pictures(private val c: Context, private val ready: (key: String) -> Unit)
 
     fun remove(key: String) {
         slots -= key
+        noted -= key
     }
 
     fun clear() {
@@ -66,12 +81,17 @@ class Pictures(private val c: Context, private val ready: (key: String) -> Unit)
         pool.shutdown()
     }
 
+    private fun messages(sbn: StatusBarNotification): List<Notification.MessagingStyle.Message> = runCatching {
+        sbn.notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java)
+            ?.let { Notification.MessagingStyle.Message.getMessagesFromBundleArray(it) }
+    }.getOrNull().orEmpty()
+
+    /** Час останнього повідомлення. Для інших сповіщень час самого сповіщення. */
+    private fun message(sbn: StatusBarNotification): Long = messages(sbn).lastOrNull()?.timestamp ?: sbn.postTime
+
     private fun source(sbn: StatusBarNotification): Source? {
         val x = sbn.notification.extras
-        val messages = runCatching {
-            x.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java)
-                ?.let { Notification.MessagingStyle.Message.getMessagesFromBundleArray(it) }
-        }.getOrNull().orEmpty()
+        val messages = messages(sbn)
         val last = messages.lastOrNull()
         if (last != null) {
             // Підпис іде окремим повідомленням з тим самим часом. Після нового тексту старе фото вже не показуємо.
@@ -107,13 +127,32 @@ class Pictures(private val c: Context, private val ready: (key: String) -> Unit)
         )
     }
 
-    private fun report(pkg: String, b: Bitmap?, e: Throwable?) {
-        val text = when {
-            b != null -> "${b.width}×${b.height}"
+    /** Чи було в повідомленні зображення. Самого тексту в журналі немає. */
+    private fun note(sbn: StatusBarNotification, s: Source?, at: Long) {
+        val last = messages(sbn).lastOrNull()
+        if (last == null && s == null) return
+        val text = last?.text?.toString().orEmpty()
+        val about = "🖼" in text || text.isNotBlank() && isLabel(text)
+        val state = when {
+            s?.uri?.path?.contains("msg_media_raw") == true -> "фото ще завантажується"
+            s != null -> "фото додано"
+            about -> "про фото лише текст, зображення застосунок не додав"
+            else -> "без фото"
+        }
+        if (noted.put(sbn.key, "$at $state") == "$at $state") return
+        write("${sbn.packageName}: $state")
+    }
+
+    private fun report(pkg: String, b: Bitmap?, e: Throwable?, ms: Long) = write(
+        "$pkg: " + when {
+            b != null -> "прочитано ${b.width}×${b.height} за $ms мс"
             e != null -> "помилка: ${e.javaClass.simpleName}: ${e.message?.replace(Regex("content://\\S+"), "content://…")?.take(160)}"
             else -> "порожньо"
         }
-        log.value = (log.value + "$pkg: $text").takeLast(10)
+    )
+
+    private fun write(text: String) {
+        log.value = (log.value + "${LocalTime.now().truncatedTo(ChronoUnit.SECONDS)} $text").takeLast(24)
     }
 
     companion object {

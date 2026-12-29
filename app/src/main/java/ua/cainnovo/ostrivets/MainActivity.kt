@@ -503,7 +503,7 @@ private fun MainScreen(
         }
         val pictureLog by Pictures.log.collectAsState()
         if (pictureLog.isNotEmpty()) Section("Перевірка фото") {
-            Hint("Чи вдалося прочитати фото з останніх сповіщень. Самих фото тут немає.")
+            Hint("Чи було фото в останніх повідомленнях і чи вдалося його прочитати. Самих фото й текстів тут немає.")
             val all = "v${BuildConfig.VERSION_NAME}\n" + pictureLog.joinToString("\n")
             Text(all, style = MaterialTheme.typography.bodySmall)
             OutlinedButton({
