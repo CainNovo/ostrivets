@@ -74,8 +74,12 @@ class CompactSize(
         is NotesEvent ->
             if (e.notes.size == 1) content(e.current) else ICON to m.width("${e.notes.size}", 13f)
         is NoteEvent -> {
-            val text = notePreview(e, s)
-            if (text == null) {
+            val text = noteText(e, s)
+            val picture = notePicture(e, s) != null
+            if (picture) {
+                val left = ICON + GAP + block(e.sender)
+                left to THUMB + if (text == null) 0f else GAP + minOf(block(text), maxOf(left, NOTE_TEXT) - THUMB)
+            } else if (text == null) {
                 ICON to m.width(noteName(e, s), 13f)
             } else {
                 // Довге повідомлення не розтягує острівець, коли ліворуч нічим зайняти місце.
@@ -131,6 +135,17 @@ class CompactSize(
         private const val SHORT = 56f
         private const val SLACK = 3f
         private const val NOTE_TEXT = 92f
+
+        /** Мініатюра в компактному острівці, dp. */
+        const val THUMB = 32f
+
+        /** Фото для компактного вигляду або null, якщо його немає чи приховано. */
+        fun notePicture(e: NoteEvent, s: Settings): Picture? =
+            e.picture?.takeIf { s.compactText && s.privacy(e.pkg) == Privacy.FULL }
+
+        /** Текст поруч із фото: слово «Фото» пропускаємо, підпис лишаємо. */
+        fun noteText(e: NoteEvent, s: Settings): String? =
+            notePreview(e, s)?.takeUnless { notePicture(e, s) != null && Pictures.isLabel(it) }
 
         /** Початок повідомлення для правої половини або null, якщо показувати лише відправника. */
         fun notePreview(e: NoteEvent, s: Settings): String? =

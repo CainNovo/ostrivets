@@ -396,7 +396,9 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                 is TimerEvent -> Icon(R.drawable.ic_timer, if (e.paused) Muted else TimerColor, 18.dp)
                 is NoteEvent -> {
                     AppIcon(e.icon, 20.dp)
-                    if (CompactSize.notePreview(e, s) != null) Lines(e.sender, Color.White, lines)
+                    if (CompactSize.notePreview(e, s) != null || CompactSize.notePicture(e, s) != null) {
+                        Lines(e.sender, Color.White, lines)
+                    }
                 }
             }
         }
@@ -428,8 +430,17 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                 is NotesEvent -> Label("${e.notes.size}", Color.White)
                 is TimerEvent -> Label(timerText(e), if (e.paused) Muted else TimerColor)
                 is NoteEvent -> {
-                    val text = CompactSize.notePreview(e, s)
-                    if (text == null) Label(CompactSize.noteName(e, s), Color.White) else Lines(text, Muted, lines)
+                    val text = CompactSize.noteText(e, s)
+                    val picture = CompactSize.notePicture(e, s)
+                    if (text != null) Lines(text, Muted, lines)
+                    else if (picture == null) Label(CompactSize.noteName(e, s), Color.White)
+                    picture?.let { p ->
+                        Image(
+                            remember(p) { p.bitmap.asImageBitmap() }, if (p.sticker) "Наліпка" else "Фото",
+                            Modifier.size(CompactSize.THUMB.dp, 22.dp).clip(RoundedCornerShape(if (p.sticker) 0.dp else 6.dp)),
+                            contentScale = if (p.sticker) ContentScale.Fit else ContentScale.Crop,
+                        )
+                    }
                 }
             }
         }

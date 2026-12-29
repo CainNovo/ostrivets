@@ -351,6 +351,14 @@ object Hub {
         refresh()
     }
 
+    /** Те саме сповіщення, але вже з фото. */
+    fun updateNote(e: NoteEvent) {
+        val shown = transient as? NoteEvent ?: return
+        if (shown.key != e.key || shown.time != e.time) return
+        transient = e
+        refresh()
+    }
+
     fun removeNote(key: String) {
         if ((transient as? NoteEvent)?.key == key && !_ui.value.expanded) {
             handler.removeCallbacks(endTransient)

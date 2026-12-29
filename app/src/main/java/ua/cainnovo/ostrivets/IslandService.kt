@@ -390,7 +390,7 @@ class IslandService : AccessibilityService() {
     }
 
     private companion object {
-        const val WINDOW_HEIGHT_DP = 320
+        const val WINDOW_HEIGHT_DP = 420
         const val HIDE_ANIMATION_MS = 500L
         const val UNLOCK_WINDOW_MS = 30_000L
     }

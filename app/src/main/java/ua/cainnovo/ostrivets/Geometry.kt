@@ -120,11 +120,14 @@ class Geometry(
             is BriefEvent -> 20f + 58 * text + if (e.kind == BriefKind.LOW_BATTERY) 50f else 0f
             is MeetingEvent -> 70f + (58 + if (e.place.isEmpty()) 0 else 18) * text
             is ChargingEvent -> 20f + 66 * text
-            is NoteEvent -> 20f + noteText(e, width, text)
+            is NoteEvent -> 20f + noteText(e, width, text) + noteImage(e, width)
             // Рядок кнопок є завжди: у ньому щонайменше «Очистити».
-            is NotesEvent -> noteText(e.current, width, text) + 58f + if (e.notes.size > 1) 14f else 4f
+            is NotesEvent -> noteText(e.current, width, text) + noteImage(e.current, width) + 58f + if (e.notes.size > 1) 14f else 4f
         }
     }
+
+    private fun noteImage(e: NoteEvent, width: Float): Float =
+        e.picture?.let { imageHeight(it.ratio, it.sticker, width - 2 * CARD_SIDE) + IMAGE_GAP } ?: 0f
 
     private fun noteText(e: NoteEvent, width: Float, text: Float): Float {
         val perLine = ((width - 92) / (6.8f * text)).coerceAtLeast(10f)
@@ -135,6 +138,12 @@ class Geometry(
 
     companion object {
         const val NOTE_LINES = 4
+        const val CARD_SIDE = 22f
+        const val IMAGE_GAP = 10f
+
+        /** Фото видно повністю: високе стає вужчим, а не обрізається. */
+        fun imageHeight(ratio: Float, sticker: Boolean, width: Float): Float =
+            (width * ratio).coerceIn(40f, if (sticker) 110f else 170f)
         const val AMBIENT_ROW = 62
         const val ALARM_ROW = 84
         const val CALM_ROW = 64

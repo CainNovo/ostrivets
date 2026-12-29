@@ -17,6 +17,7 @@ class NotifService : NotificationListenerService() {
     private var media: MediaWatcher? = null
     private val icons = mutableMapOf<String, Bitmap?>()
     private val colors = mutableMapOf<String, Int>()
+    private var pictures: Pictures? = null
 
     private class Entry(val note: NoteEvent, val group: String, val summary: Boolean)
 
@@ -29,6 +30,8 @@ class NotifService : NotificationListenerService() {
         instance = this
         media?.stop()
         media = MediaWatcher(this).also { it.start() }
+        pictures?.clear()
+        pictures = Pictures(this, ::onPicture)
         val active = runCatching { activeNotifications }.getOrNull().orEmpty()
         seen.clear()
         shade.clear()
@@ -52,10 +55,21 @@ class NotifService : NotificationListenerService() {
         super.onDestroy()
     }
 
+    /** Фото прочиталося: додаємо його до сповіщення, яке вже показано. */
+    private fun onPicture(key: String) {
+        val sbn = runCatching { getActiveNotifications(arrayOf(key)) }.getOrNull()?.firstOrNull() ?: return
+        if (key !in shade) return
+        keep(sbn)
+        publishNotes(false)
+        shade[key]?.let { Hub.updateNote(it.note) }
+    }
+
     private fun stopWatching() {
         media?.stop()
         media = null
         instance = null
+        pictures?.clear()
+        pictures = null
         Hub.setTimer(null)
         Hub.setNotes(emptyList(), false)
         Hub.clearLive()
@@ -74,6 +88,7 @@ class NotifService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         seen -= sbn.key
         watches -= sbn.key
+        pictures?.remove(sbn.key)
         if (shade.remove(sbn.key) != null) publishNotes(false)
         Hub.removeTimer(sbn.key)
         Hub.removeNote(sbn.key)
@@ -91,6 +106,7 @@ class NotifService : NotificationListenerService() {
         ) {
             shade -= sbn.key
         } else {
+            pictures?.load(sbn)
             shade[sbn.key] = Entry(toNote(sbn), sbn.groupKey, n.flags and Notification.FLAG_GROUP_SUMMARY != 0)
         }
     }
@@ -278,6 +294,7 @@ class NotifService : NotificationListenerService() {
             photo = photo(n),
             color = color(sbn.packageName, icon(sbn)),
             app = appName(sbn.packageName),
+            picture = pictures?.of(sbn),
         )
     }
 

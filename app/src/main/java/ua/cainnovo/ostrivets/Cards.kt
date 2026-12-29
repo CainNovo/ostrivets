@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -367,26 +368,40 @@ private fun RowScope.TimerButton(a: TimerAction) {
 }
 
 @Composable
-private fun NoteCard(e: NoteEvent) = Row(Modifier.fillMaxWidth()) {
-    Box(Modifier.size(48.dp)) {
-        val photo = e.photo
-        if (photo == null) {
-            AppIcon(e.icon, 44.dp)
-        } else {
-            Image(
-                remember(photo) { photo.asImageBitmap() }, null,
-                Modifier.size(44.dp).clip(CircleShape), contentScale = ContentScale.Crop,
+private fun NoteCard(e: NoteEvent) = Column {
+    Row(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+        Box(Modifier.size(48.dp)) {
+            val photo = e.photo
+            if (photo == null) {
+                AppIcon(e.icon, 44.dp)
+            } else {
+                Image(
+                    remember(photo) { photo.asImageBitmap() }, null,
+                    Modifier.size(44.dp).clip(CircleShape), contentScale = ContentScale.Crop,
+                )
+                Box(Modifier.align(Alignment.BottomEnd)) { AppIcon(e.icon, 20.dp) }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Label(e.sender, Color.White, 15.sp)
+            Text(
+                e.text, color = Soft, fontSize = 13.sp, lineHeight = 18.sp,
+                maxLines = Geometry.NOTE_LINES, overflow = TextOverflow.Ellipsis,
             )
-            Box(Modifier.align(Alignment.BottomEnd)) { AppIcon(e.icon, 20.dp) }
         }
     }
-    Spacer(Modifier.width(12.dp))
-    Column(Modifier.weight(1f)) {
-        Label(e.sender, Color.White, 15.sp)
-        Text(
-            e.text, color = Soft, fontSize = 13.sp, lineHeight = 18.sp,
-            maxLines = Geometry.NOTE_LINES, overflow = TextOverflow.Ellipsis,
-        )
+    e.picture?.let { p ->
+        Spacer(Modifier.height(Geometry.IMAGE_GAP.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val h = Geometry.imageHeight(p.ratio, p.sticker, maxWidth.value)
+            Image(
+                remember(p) { p.bitmap.asImageBitmap() }, if (p.sticker) "Наліпка" else "Фото",
+                Modifier.size(minOf(maxWidth, (h / p.ratio.coerceAtLeast(0.01f)).dp), h.dp)
+                    .clip(RoundedCornerShape(if (p.sticker) 0.dp else 14.dp)),
+                contentScale = if (p.sticker) ContentScale.Fit else ContentScale.Crop,
+            )
+        }
     }
 }
 

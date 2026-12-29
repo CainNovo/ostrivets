@@ -325,6 +325,17 @@ class FormatTest {
         assertEquals(20f, flat.y[150], 0.01f)
     }
 
+    @Test fun pictures() {
+        assertEquals(true, Pictures.isLabel("🖼 Фото"))
+        assertEquals(true, Pictures.isLabel("😀 Sticker"))
+        assertEquals(true, Pictures.isLabel(""))
+        assertEquals(false, Pictures.isLabel("Глянь, яке фото"))
+        // Широке фото на всю ширину, високе обмежене по висоті, наліпка менша.
+        assertEquals(150f, Geometry.imageHeight(0.5f, false, 300f), 0.01f)
+        assertEquals(170f, Geometry.imageHeight(1.8f, false, 300f), 0.01f)
+        assertEquals(110f, Geometry.imageHeight(1f, true, 300f), 0.01f)
+    }
+
     @Test fun ago() {
         assertEquals("щойно", Format.ago(-5_000))
         assertEquals("5 хв", Format.ago(5 * 60_000L + 100))
