@@ -33,7 +33,7 @@ class Geometry(
     private val fontScale: Float,
     screenPx: Int,
     status: StatusData,
-    measure: Measure,
+    private val measure: Measure,
     badge: Boolean = false,
     /** Поруч стоїть кружечок другої події. */
     private val bubble: Boolean = false,
@@ -76,6 +76,25 @@ class Geometry(
         }
         val w = need.coerceIn(minOf(s.widthDp.toFloat(), max), max)
         return Box4(anchor - w / 2f, top, w, s.heightDp.toFloat())
+    }
+
+    /**
+     * Нове сповіщення: острівець на кілька секунд більший. Верхній край той самий.
+     * По боках лишається місце для годинника й батареї.
+     */
+    fun peek(e: NoteEvent): Box4 {
+        val pill = pill(e)
+        if (!CompactSize.isOpen(e, s)) return Box4(pill.left - 10, pill.top, pill.width + 20, pill.height + 8)
+        val w = (screen - 96f).coerceIn(200f, 320f)
+        val left = minOf(pill.left, anchor - w / 2)
+        val width = maxOf(pill.left + pill.width, anchor + w / 2) - left
+        val text = CompactSize.peekText(e, s)
+        val picture = CompactSize.notePicture(e, s)?.let { peekPicture(it, text != null) }
+        val room = width - 2 * PEEK_SIDE - (picture?.let { it.first + PEEK_GAP } ?: 0f)
+        // Слова переносяться цілими, тож рядок заповнюється не до кінця.
+        val lines = text?.let { ceil(measure.width(it, 13f) / (room * 0.9f)).toInt().coerceIn(1, PEEK_LINES) } ?: 0
+        val body = maxOf(lines * 18f * fontScale, picture?.second ?: 0f)
+        return Box4(left, pill.top, width, pill.height + if (body == 0f) 8f else body + 12f)
     }
 
     /** Місце для вмісту ліворуч і праворуч від камери в [box] з відступом [padding] від країв. */
@@ -144,6 +163,14 @@ class Geometry(
         /** Фото видно повністю: високе стає вужчим, а не обрізається. */
         fun imageHeight(ratio: Float, sticker: Boolean, width: Float): Float =
             (width * ratio).coerceIn(40f, if (sticker) 110f else 170f)
+        const val PEEK_LINES = 2
+        const val PEEK_SIDE = 14f
+        const val PEEK_GAP = 10f
+
+        /** Мініатюра в короткому розширенні: поруч із текстом квадратна, без тексту більша. */
+        fun peekPicture(p: Picture, withText: Boolean): Pair<Float, Float> =
+            if (withText) 38f to 38f else (72f / p.ratio.coerceAtLeast(0.01f)).coerceIn(40f, 180f) to 72f
+
         const val AMBIENT_ROW = 62
         const val ALARM_ROW = 84
         const val CALM_ROW = 64

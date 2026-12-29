@@ -325,6 +325,28 @@ class FormatTest {
         assertEquals(20f, flat.y[150], 0.01f)
     }
 
+    @Test fun peek() {
+        val m = Measure { t, sp -> t.length * sp * 0.55f }
+        fun g(s: Settings, uneven: Boolean = false) =
+            Geometry(s, Camera(540, 72, 60), 3f, 1f, 1080, StatusData(), m, uneven = uneven)
+        val short = NoteEvent("k", "p", "Олена", "Привіт", null, null, false)
+        val long = short.copy(text = "Дуже довге повідомлення ".repeat(8))
+        for (uneven in listOf(false, true)) for (e in listOf(short, long)) {
+            val pill = g(Settings(), uneven).pill(e)
+            val big = g(Settings(), uneven).peek(e)
+            // Росте лише вниз і в боки.
+            assertEquals(pill.top, big.top, 0.01f)
+            assertEquals(true, big.left <= pill.left && big.left + big.width >= pill.left + pill.width)
+            assertEquals(true, big.height > pill.height && big.left >= 0f && big.left + big.width <= 360f)
+        }
+        val s = Settings()
+        assertEquals(18f, g(s).peek(long).height - g(s).peek(short).height, 0.01f)
+        // Прихований текст: острівець лише трохи більший.
+        val hidden = s.withPrivacy("p", Privacy.NO_TEXT)
+        assertEquals(8f, g(hidden).peek(long).height - g(hidden).pill(long).height, 0.01f)
+        assertNull(CompactSize.peekText(long, hidden))
+    }
+
     @Test fun pictures() {
         assertEquals(true, Pictures.isLabel("🖼 Фото"))
         assertEquals(true, Pictures.isLabel("😀 Sticker"))

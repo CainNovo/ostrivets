@@ -139,6 +139,15 @@ class CompactSize(
         /** Мініатюра в компактному острівці, dp. */
         const val THUMB = 32f
 
+        /** Чи видно в острівці сам текст сповіщення. */
+        fun isOpen(e: NoteEvent, s: Settings) = s.compactText && s.privacy(e.pkg) == Privacy.FULL
+
+        /** Текст для короткого розширення: довший, ніж у звичайному острівці. */
+        fun peekText(e: NoteEvent, s: Settings): String? =
+            e.text.replace(Regex("\\s+"), " ").trim().take(200).takeIf {
+                isOpen(e, s) && it.isNotEmpty() && !(e.picture != null && Pictures.isLabel(it))
+            }
+
         /** Фото для компактного вигляду або null, якщо його немає чи приховано. */
         fun notePicture(e: NoteEvent, s: Settings): Picture? =
             e.picture?.takeIf { s.compactText && s.privacy(e.pkg) == Privacy.FULL }

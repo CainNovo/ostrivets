@@ -206,6 +206,8 @@ class IslandService : AccessibilityService() {
                     )
                     if (ui.expanded) {
                         listOf(g.card(e, Status.panelRows(settings, d).size))
+                    } else if (ui.peek && e is NoteEvent) {
+                        listOf(g.peek(e))
                     } else {
                         val pill = g.pill(e)
                         listOfNotNull(pill, if (ui.second != null) g.bubble(pill) else null)

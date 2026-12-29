@@ -45,6 +45,10 @@ data class Settings(
     /** Те саме для отримання, у зворотний бік. */
     val download: Boolean = true,
     val uploadApps: Set<String> = UPLOAD_APPS,
+    /** Нове сповіщення на кілька секунд розширює острівець і показує більше тексту. */
+    val peek: Boolean = true,
+    /** Ефект у цю мить: розлив кольору замість світла по контуру. */
+    val peekSpill: Boolean = false,
     /** Легка вібрація на жести острівця. */
     val haptics: Boolean = true,
     val hideFullscreen: Boolean = true,
@@ -108,6 +112,8 @@ object Prefs {
             upload = p.getBoolean("upload", d.upload),
             download = p.getBoolean("download", d.download),
             uploadApps = p.getStringSet("uploadApps", null)?.toSet() ?: d.uploadApps,
+            peek = p.getBoolean("peek", d.peek),
+            peekSpill = p.getBoolean("peekSpill", d.peekSpill),
             haptics = p.getBoolean("haptics", d.haptics),
             hideFullscreen = p.getBoolean("hideFullscreen", d.hideFullscreen),
             idle = Idle.entries.find { it.name == p.getString("idle", null) } ?: d.idle,
@@ -150,6 +156,8 @@ object Prefs {
             putBoolean("upload", s.upload)
             putBoolean("download", s.download)
             putStringSet("uploadApps", s.uploadApps)
+            putBoolean("peek", s.peek)
+            putBoolean("peekSpill", s.peekSpill)
             putBoolean("haptics", s.haptics)
             putBoolean("hideFullscreen", s.hideFullscreen)
             putString("idle", s.idle.name)

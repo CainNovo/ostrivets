@@ -470,6 +470,14 @@ private fun MainScreen(
             }) { Text("Повернути стандартні") }
         }
 
+        Section("Нове сповіщення") {
+            Toggle("Показувати більше на нове сповіщення", s.peek) { v -> set { it.copy(peek = v) } }
+            Hint("Острівець на 3 секунди росте вниз і в боки, видно до двох рядків тексту й більшу мініатюру фото.")
+            if (s.peek) Choice(
+                listOf(false to "Світло пробігає по контуру", true to "Колір розливається від значка"), s.peekSpill,
+            ) { v -> set { it.copy(peekSpill = v) } }
+        }
+
         Section("Поведінка") {
             Toggle("Ховати на повному екрані", s.hideFullscreen) { v -> set { it.copy(hideFullscreen = v) } }
             Hint(

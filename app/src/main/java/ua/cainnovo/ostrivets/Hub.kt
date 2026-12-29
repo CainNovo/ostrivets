@@ -13,6 +13,10 @@ data class Ui(
     val expanded: Boolean = false,
     val second: Event? = null,
     val short: Boolean = false,
+    /** Нове сповіщення: острівець на кілька секунд більший. */
+    val peek: Boolean = false,
+    /** Номер ефекту. Змінюється, коли світло має пробігти знову. */
+    val burst: Int = 0,
 ) {
     /** Чи стоїть поруч значок тривоги. */
     fun badge(s: Settings, around: Ambient): Boolean =
@@ -58,6 +62,8 @@ data class Env(
  */
 object Hub {
     private const val TRANSIENT_MS = 5_000L
+    private const val PEEK_MS = 3_000L
+    private const val PEEK_CLOSED_MS = 1_500L
     private const val PAUSED_MUSIC_MS = 30_000L
 
     private val handler = Handler(Looper.getMainLooper())
@@ -162,6 +168,10 @@ object Hub {
 
     /** Недописані відповіді: живуть, доки сповіщення є в шторці. */
     val drafts = mutableMapOf<String, String>()
+
+    private var peek = false
+    private var burst = 0
+    private val endPeek = Runnable { peek = false; refresh() }
 
     private val endTransient = Runnable { transient = null; refresh() }
     private val endTimer = Runnable { timer = null; refresh() }
@@ -336,6 +346,14 @@ object Hub {
         }
         if (_ui.value.expanded && _ui.value.event?.id != e.id) return false
         transient = e
+        val s = Prefs.now
+        handler.removeCallbacks(endPeek)
+        peek = e is NoteEvent && s.peek && !_ui.value.expanded
+        if (peek) {
+            // Повідомлення поспіль лише змінюють текст, світло пробігає один раз.
+            if (!_ui.value.peek) burst++
+            handler.postDelayed(endPeek, if (CompactSize.isOpen(e as NoteEvent, s)) PEEK_MS else PEEK_CLOSED_MS)
+        }
         handler.removeCallbacks(endTransient)
         if (!_ui.value.expanded) handler.postDelayed(endTransient, TRANSIENT_MS)
         refresh()
@@ -369,6 +387,8 @@ object Hub {
     fun expand() {
         val e = _ui.value.event ?: return
         handler.removeCallbacks(endTransient)
+        handler.removeCallbacks(endPeek)
+        peek = false
         val key = (e as? NoteEvent)?.key ?: (e as? NotesEvent)?.notes?.firstOrNull()?.key
         if (key != null && shownNotes(Prefs.now).any { it.key == key }) {
             // Від одного сповіщення можна гортати до інших.
@@ -378,7 +398,7 @@ object Hub {
             _ui.value = Ui(NotesEvent(shownNotes(Prefs.now), key), expanded = true, second = _ui.value.second)
             return
         }
-        _ui.value = _ui.value.copy(expanded = true)
+        _ui.value = _ui.value.copy(expanded = true, peek = false)
     }
 
     fun collapse() {
@@ -422,6 +442,7 @@ object Hub {
             _reply.value = null
             handler.removeCallbacks(endTransient)
             transient = null
+            peek = false
             _pending.value = lasting.isNotEmpty() || idle != null || _waiting.value.isNotEmpty()
             // У грі чи відео видно лише вхідний дзвінок.
             val env = _env.value
@@ -444,9 +465,10 @@ object Hub {
         _pending.value = event != null || _waiting.value.isNotEmpty()
         val old = _ui.value
         if (!notesOpen || list.none { it.key == _reply.value }) _reply.value = null
+        val expanded = old.expanded && event != null && event.id == old.event?.id
         _ui.value = Ui(
-            event, old.expanded && event != null && event.id == old.event?.id, second,
-            short = event != null && event === transient,
+            event, expanded, second, short = event != null && event === transient,
+            peek = peek && !expanded && event is NoteEvent && event === transient, burst = burst,
         )
     }
 }

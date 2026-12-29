@@ -5,6 +5,7 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -108,12 +110,25 @@ fun Island(camera: Camera) {
     )
 
     // Компактна форма: пружинить, коли змінюється подія.
-    val target = if (event == null) geometry.hidden() else geometry.pill(event)
+    val peeking = ui.peek && event is NoteEvent
+    val target = when {
+        event == null -> geometry.hidden()
+        ui.peek && event is NoteEvent -> geometry.peek(event)
+        else -> geometry.pill(event)
+    }
     val bounce = spring<Dp>(dampingRatio = 0.72f, stiffness = 380f)
     val pillW by animateDpAsState(target.width.dp, bounce, label = "width")
     val pillH by animateDpAsState(target.height.dp, bounce, label = "height")
     val pillTop by animateDpAsState(target.top.dp, bounce, label = "top")
     val pillCenter by animateDpAsState((target.left + target.width / 2).dp, bounce, label = "center")
+
+    // Коротке розширення на нове сповіщення рухається разом із краями острівця.
+    val k by animateFloatAsState(
+        if (peeking) 1f else 0f, spring(dampingRatio = 0.72f, stiffness = 380f), label = "peek",
+    )
+    val clock = peekClock(ui.burst, ui.peek)
+    val lastNote = remember { arrayOfNulls<NoteEvent>(1) }
+    if (ui.peek && event is NoteEvent) lastNote[0] = event
 
     // Розгорнута форма. Верхній край той самий, тому острівець росте вниз і в боки.
     val full = geometry.card(shown ?: StatusEvent, rows.size)
@@ -135,7 +150,7 @@ fun Island(camera: Camera) {
     )
 
     Box(Modifier.fillMaxSize()) {
-        Bubble(ui.second.takeIf { !ui.expanded && event != null }, geometry.bubble(target))
+        Bubble(ui.second.takeIf { !ui.expanded && event != null && !peeking }, geometry.bubble(target))
         Box(
             Modifier
                 .offset(center - w / 2, pillTop.coerceAtLeast(0.dp))
@@ -175,6 +190,10 @@ fun Island(camera: Camera) {
             if (event is MusicEvent) {
                 Waves(wave, event.playing && p < 1f, Modifier.matchParentSize().alpha((1 - p * 2).coerceAtLeast(0f)))
             }
+            val glow = lastNote[0]?.let { peekColor(it.color) }
+            if (glow != null && s.peekSpill && p < 1f) {
+                PeekSpill(clock, glow, (Geometry.EDGE + 10).dp, strip / 2, Modifier.matchParentSize().alpha(1 - p))
+            }
             // Нова подія проступає, поки стара гасне. Оновлення тієї самої події не анімуються.
             AnimatedContent(
                 ui,
@@ -189,7 +208,14 @@ fun Island(camera: Camera) {
                 val e = x.event
                 if (e != null) {
                     val g = geometryFor(x)
-                    val pill = g.pill(e)
+                    val compact = g.pill(e)
+                    val pill = if (e is NoteEvent && k > 0.001f) {
+                        val big = g.peek(e)
+                        Box4(
+                            compact.left + (big.left - compact.left) * k, compact.top,
+                            compact.width + (big.width - compact.width) * k, compact.height,
+                        )
+                    } else compact
                     val alpha = if (e == StatusEvent) 1f else (1 - p * 2.5f).coerceAtLeast(0f)
                     // Вміст стоїть відносно камери й одразу має кінцеву ширину, щоб не перестрибував, поки острівець росте.
                     val left = lerp(pill.left.dp, full.left.dp, p) - (center - w / 2)
@@ -206,6 +232,7 @@ fun Island(camera: Camera) {
                         Compact(
                             e, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), g.lines,
                             around.alert.takeIf { x.badge(s, around) }, g.badgeLeft(e), sides,
+                            x.peek && e is NoteEvent && CompactSize.isOpen(e, s), if (x.peek) peekPop(clock.value) else 1f,
                         )
                     }
                 }
@@ -215,6 +242,19 @@ fun Island(camera: Camera) {
                 if (button && !ui.expanded) {
                     PlayZone(Modifier.align(Alignment.TopEnd), minOf((geometry.sides(target, 0f).second + Geometry.CAMERA_GAP / 2).dp, 48.dp), strip)
                 }
+            }
+            lastNote[0]?.takeIf { k > 0.01f && p < 0.5f && CompactSize.isOpen(it, s) }?.let { note ->
+                val big = geometry.peek(note)
+                Box(
+                    Modifier
+                        .offset(x = big.left.dp - (center - w / 2), y = strip + 1.dp + 9.dp * (1 - k))
+                        .wrapContentSize(Alignment.TopStart, unbounded = true)
+                        .size(big.width.dp, (big.height - s.heightDp).dp)
+                        .alpha((((k - 0.35f) / 0.65f) * (1 - p * 2)).coerceIn(0f, 1f))
+                ) { PeekBody(note, s, Modifier) }
+            }
+            if (glow != null && !s.peekSpill && p < 1f) {
+                PeekOutline(clock, glow, 30.dp, Modifier.matchParentSize().alpha(1 - p))
             }
             if (shown is NotesEvent && p > 0.001f) {
                 Box(
@@ -353,7 +393,7 @@ private fun rememberOpenApp(): () -> Unit {
 }
 
 @Composable
-private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, alert: Alert?, badgeLeft: Boolean, sides: Pair<Float, Float>) {
+private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, alert: Alert?, badgeLeft: Boolean, sides: Pair<Float, Float>, peek: Boolean = false, pop: Float = 1f) {
     if (e is NotesEvent && e.notes.size == 1) return Compact(e.current, camera, s, padding, lines, alert, badgeLeft, sides)
     val badge = alert?.takeIf { it.active }
     Row(Modifier.fillMaxSize().padding(horizontal = padding), verticalAlignment = Alignment.CenterVertically) {
@@ -395,7 +435,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                 is NotesEvent -> Icon(R.drawable.ic_bell, Color.White, 18.dp, "Сповіщення")
                 is TimerEvent -> Icon(R.drawable.ic_timer, if (e.paused) Muted else TimerColor, 18.dp)
                 is NoteEvent -> {
-                    AppIcon(e.icon, 20.dp)
+                    Box(Modifier.scale(pop)) { AppIcon(e.icon, 20.dp) }
                     if (CompactSize.notePreview(e, s) != null || CompactSize.notePicture(e, s) != null) {
                         Lines(e.sender, Color.White, lines)
                     }
@@ -429,17 +469,11 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                 }
                 is NotesEvent -> Label("${e.notes.size}", Color.White)
                 is TimerEvent -> Label(timerText(e), if (e.paused) Muted else TimerColor)
-                is NoteEvent -> {
-                    val text = CompactSize.noteText(e, s)
-                    val picture = CompactSize.notePicture(e, s)
-                    if (text != null) Lines(text, Muted, lines)
-                    else if (picture == null) Label(CompactSize.noteName(e, s), Color.White)
-                    picture?.let { p ->
-                        Image(
-                            remember(p) { p.bitmap.asImageBitmap() }, if (p.sticker) "Наліпка" else "Фото",
-                            Modifier.size(CompactSize.THUMB.dp, 22.dp).clip(RoundedCornerShape(if (p.sticker) 0.dp else 6.dp)),
-                            contentScale = if (p.sticker) ContentScale.Fit else ContentScale.Crop,
-                        )
+                is NoteEvent -> Crossfade(peek, animationSpec = tween(180), label = "right") { big ->
+                    Row(
+                        Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp, Alignment.End), Alignment.CenterVertically,
+                    ) {
+                        if (big) Label("щойно", Muted, 12.sp) else NoteSide(e, s, lines)
                     }
                 }
             }
@@ -580,6 +614,22 @@ fun WeatherIcon(w: Weather, size: Dp) {
         Image(
             remember(icon) { icon.asImageBitmap() }, null, Modifier.size(size),
             contentScale = ContentScale.Fit,
+        )
+    }
+}
+
+/** Права половина звичайного сповіщення: початок тексту або мініатюра. */
+@Composable
+private fun RowScope.NoteSide(e: NoteEvent, s: Settings, lines: Int) {
+    val text = CompactSize.noteText(e, s)
+    val picture = CompactSize.notePicture(e, s)
+    if (text != null) Lines(text, Muted, lines)
+    else if (picture == null) Label(CompactSize.noteName(e, s), Color.White)
+    picture?.let { p ->
+        Image(
+            remember(p) { p.bitmap.asImageBitmap() }, if (p.sticker) "Наліпка" else "Фото",
+            Modifier.size(CompactSize.THUMB.dp, 22.dp).clip(RoundedCornerShape(if (p.sticker) 0.dp else 6.dp)),
+            contentScale = if (p.sticker) ContentScale.Fit else ContentScale.Crop,
         )
     }
 }
