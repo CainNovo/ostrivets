@@ -53,6 +53,7 @@ object Opener {
                     .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin)
                     .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end),
             )
+            is UploadEvent -> false.orLaunch(c, e.pkg)
             is NoteEvent -> openNote(c, e)
             is LiveEvent -> e.open?.let { send(c, it) }.orLaunch(c, e.pkg)
             is NotesEvent -> {

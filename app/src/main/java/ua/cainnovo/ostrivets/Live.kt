@@ -24,6 +24,8 @@ data class LiveEvent(
     val hangUp: PendingIntent? = null,
     val open: PendingIntent? = null,
     val color: Int = 0xFF378ADD.toInt(),
+    /** Куди йдуть дані: true вгору, false вниз, null невідомо. */
+    val up: Boolean? = null,
 ) : Event {
     override val id get() = "live:$key"
 
@@ -49,6 +51,17 @@ object LiveText {
     fun isAnswer(t: String) = answerWords.any { t.trim().lowercase().startsWith(it) }
     fun isEnd(t: String) = endWords.any { t.trim().lowercase().startsWith(it) }
 
+    private val upWords = listOf("надсил", "надіслан", "відправ", "вивантаж", "upload", "sending")
+    private val downWords = listOf("завантаж", "скачу", "download")
+
+    /** Напрямок передачі за словами сповіщення. Якщо слова суперечать одне одному, напрямок невідомий. */
+    fun isUp(text: String): Boolean? {
+        val t = text.lowercase()
+        val up = upWords.any { it in t }
+        val down = downWords.any { it in t }
+        return if (up == down) null else up
+    }
+
     /** Порядок важливості постійних подій: менше число важливіше. */
     fun rank(e: Event): Int = when (e) {
         is LiveEvent -> when (e.kind) {
@@ -59,6 +72,7 @@ object LiveText {
             LiveKind.OTHER -> 5
         }
         is TimerEvent -> 3
+        is UploadEvent -> 4
         is MusicEvent -> 6
         else -> 7
     }

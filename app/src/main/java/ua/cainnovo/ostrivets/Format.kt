@@ -42,6 +42,17 @@ object Format {
         return if (tenths >= 100) "${tenths / 10} МБ/с" else "${tenths / 10},${tenths % 10} МБ/с"
     }
 
+    /** Обсяг: 4,2 МБ, 48 МБ, 1,2 ГБ. */
+    fun size(bytes: Long): String {
+        val mb = 1024L * 1024
+        fun tenths(unit: Long, name: String) = (bytes * 10 / unit).let { "${it / 10},${it % 10} $name" }
+        return when {
+            bytes < 10 * mb -> tenths(mb, "МБ")
+            bytes < 1000 * mb -> "${bytes / mb} МБ"
+            else -> tenths(1024 * mb, "ГБ")
+        }
+    }
+
     /** Тривалість словами: 98 хв -> «1 год 38 хв». */
     fun duration(ms: Long): String {
         val min = ((ms + 59_999) / 60_000).coerceAtLeast(1)

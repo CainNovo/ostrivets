@@ -53,6 +53,7 @@ class IslandService : AccessibilityService() {
     private var statuses: StatusWatcher? = null
     private var briefs: BriefWatcher? = null
     private var meetings: MeetingWatcher? = null
+    private var uploads: UploadWatcher? = null
 
     /** Коли під'єднали зарядку, якщо її ще не показано. */
     private var pluggedAt: Long? = null
@@ -91,6 +92,7 @@ class IslandService : AccessibilityService() {
         scope?.let { watchScreen(it); watchCharging(it); watchStatuses(it); watchWidgets(it); watchReply(it) }
         briefs = scope?.let { BriefWatcher(this, it) }?.also { it.start() }
         meetings = scope?.let { MeetingWatcher(this, it) }?.also { it.start() }
+        uploads = scope?.let { UploadWatcher(this, it) }?.also { it.start() }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -374,6 +376,8 @@ class IslandService : AccessibilityService() {
         briefs = null
         meetings?.stop()
         meetings = null
+        uploads?.stop()
+        uploads = null
         Hub.setEnv { Env() }
         scope?.cancel()
         scope = null

@@ -225,6 +225,55 @@ class FormatTest {
         assertEquals(AppKind.OTHER, Apps.kind("x", null))
     }
 
+    @Test fun uploadMeter() {
+        val mb = 1024 * 1024L
+        val u = UploadMeter()
+        u.step(2 * mb, 1000)
+        assertEquals(false, u.active)
+        // Одна швидка секунда: коротке повідомлення, а не файл.
+        u.step(0, 1000)
+        assertEquals(0L, u.bytes)
+        repeat(2) { u.step(2 * mb, 1000) }
+        assertEquals(true, u.active)
+        assertEquals(4 * mb, u.bytes)
+        repeat(2) { u.step(0, 1000) }
+        assertEquals(true, u.active)
+        assertEquals(false, u.flowing)
+        u.step(mb, 1000)
+        assertEquals(true, u.flowing)
+        repeat(3) { u.step(0, 1000) }
+        assertEquals(false, u.active)
+        assertEquals("4,2 МБ", Format.size(42 * mb / 10 + 1))
+        assertEquals("48 МБ", Format.size(48 * mb))
+        assertEquals("1,5 ГБ", Format.size(1536 * mb))
+    }
+
+    @Test fun direction() {
+        assertEquals(true, LiveText.isUp("Telegram Надсилання відео…"))
+        assertEquals(false, LiveText.isUp("Завантаження файлу"))
+        assertEquals(true, LiveText.isUp("Вивантаження 1 файлу"))
+        assertNull(LiveText.isUp("Оновлення"))
+        assertNull(LiveText.isUp("upload download"))
+    }
+
+    @Test fun streamPath() {
+        val hole = Hole(100f, 16f, 10f)
+        val p = StreamPath(30f, 170f, 16f, 32f, hole)
+        var last = p.x[0]
+        for (i in 0..StreamPath.SIZE) {
+            // Камеру потік не зачіпає, за край не виходить, зверху не йде.
+            val d = Math.hypot((p.x[i] - 100f).toDouble(), (p.y[i] - 16f).toDouble())
+            assertEquals(true, d - p.narrow * (1 - p.free[i]) >= 10.0)
+            assertEquals(true, p.y[i] + p.narrow <= 32f && p.y[i] >= 16f - 0.01f)
+            assertEquals(true, p.x[i] >= last)
+            last = p.x[i]
+        }
+        assertEquals(29f, p.y.max(), 0.1f)
+        assertEquals(16f, p.y[0], 0.01f)
+        val flat = StreamPath(0f, 100f, 20f, 40f, null)
+        assertEquals(20f, flat.y[150], 0.01f)
+    }
+
     @Test fun ago() {
         assertEquals("щойно", Format.ago(-5_000))
         assertEquals("5 хв", Format.ago(5 * 60_000L + 100))

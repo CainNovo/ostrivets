@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 val NavColor = Color(0xFF5DCAA5)
+val StreamColor = Color(0xFF5FD8DC)
 val EndColor = Color(0xFFE24B4A)
 private val Track = Color(0x33FFFFFF)
 private val Glass = Color(0x29FFFFFF)
@@ -88,7 +89,7 @@ fun LiveSign(e: LiveEvent, size: Dp) {
             )
         }
         LiveKind.PROGRESS -> Ring(e.progress ?: 0f, Color(e.color), size) {
-            Icon(R.drawable.ic_arrow_down, Color.White, size * 0.6f, "Прогрес")
+            Icon(if (e.up == true) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down, Color.White, size * 0.6f, "Прогрес")
         }
         LiveKind.DONE -> AlertSign(AlertState.CLEAR, size)
         LiveKind.OTHER -> AppIcon(e.icon, size)
@@ -101,6 +102,7 @@ fun BubbleContent(e: Event, size: Dp) {
     val inner = size * 0.62f
     when (e) {
         is LiveEvent -> LiveSign(e, inner)
+        is UploadEvent -> Icon(R.drawable.ic_arrow_up, StreamColor, inner, "Вивантаження")
         is MusicEvent -> {
             val art = e.art
             if (art == null) Icon(R.drawable.ic_music, MusicColor, inner)
@@ -152,6 +154,14 @@ fun LiveCard(e: LiveEvent) = Column {
             }
         }
         e.percent?.let { Label(it, Color.White, 18.sp) }
+    }
+    e.up?.let { up ->
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(R.drawable.ic_phone, Color.White, 22.dp)
+            Stream(1800, 4.dp, 4.dp, 10.dp, 3f, true, Modifier.weight(1f).height(44.dp), reverse = !up)
+            Icon(R.drawable.ic_cloud, StreamColor, 22.dp)
+        }
     }
     e.progress?.let { p ->
         Spacer(Modifier.height(8.dp))

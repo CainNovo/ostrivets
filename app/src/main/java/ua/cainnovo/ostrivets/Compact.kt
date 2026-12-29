@@ -55,10 +55,13 @@ class CompactSize(
             LiveKind.INCOMING -> ICON + GAP + block(e.title) to m.width("дзвонить", 12f)
             LiveKind.CALL -> ICON + GAP + (if (e.startedAt == null) block(e.title) else m.width("00:00", 13f)) to ICON
             LiveKind.NAV -> ICON + GAP + m.width(e.distance ?: "", 13f) to block(e.street)
-            LiveKind.PROGRESS -> ICON to m.width("100%", 13f)
+            LiveKind.PROGRESS ->
+                if (e.up == null) ICON to m.width("100%", 13f)
+                else ICON + STREAM to m.width("100%", 13f) + STREAM
             LiveKind.DONE -> ICON to m.width("Готово", 13f)
             LiveKind.OTHER -> ICON to block(e.chip ?: e.title.ifBlank { e.text })
         }
+        is UploadEvent -> ICON + STREAM to ICON + STREAM
         StatusEvent -> side(s.left) to side(s.right)
         is MusicEvent -> ICON + GAP + block(e.title) to
             ICON + if (e.artist.isBlank()) 0f else GAP + block(e.artist)
@@ -82,6 +85,18 @@ class CompactSize(
                 left to minOf(block(text), maxOf(left, NOTE_TEXT))
             }
         }
+    }
+
+    /** Скільки від країв вмісту займають значки й відсоток; між ними тече потік. null: потоку немає. */
+    fun stream(e: Event): Pair<Float, Float>? {
+        val right = when {
+            e is UploadEvent -> ICON
+            e is LiveEvent && e.up != null -> m.width(e.percent.orEmpty(), 13f)
+            else -> return null
+        }
+        val sign = if (badge) BADGE + GAP else 0f
+        val onLeft = badge && badgeLeft(e)
+        return ICON + 3f + (if (onLeft) sign else 0f) to right + 3f + (if (onLeft) 0f else sign)
     }
 
     /** Найменша ширина, за якої текст вміщується в [lines] рядків. */
@@ -117,6 +132,8 @@ class CompactSize(
         const val BADGE = 19f
         private const val ICON = 20f
         private const val GAP = 6f
+        /** Місце для потоку з кожного боку камери: вхід у дугу має бути плавним. */
+        private const val STREAM = 56f
         private const val SHORT = 56f
         private const val SLACK = 3f
         private const val NOTE_TEXT = 92f

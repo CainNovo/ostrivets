@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.os.Parcelable
 import android.os.SystemClock
@@ -175,12 +176,24 @@ class NotifService : NotificationListenerService() {
             answer = answer,
             hangUp = hangUp,
             open = n.contentIntent,
+            up = if (kind == LiveKind.PROGRESS) isUp(sbn, title, text) else null,
             color = when (kind) {
                 LiveKind.INCOMING, LiveKind.CALL -> 0xFF639922.toInt()
                 LiveKind.NAV -> 0xFF1D9E75.toInt()
                 else -> color(sbn.packageName, icon)
             },
         )
+    }
+
+    /** Напрямок: за системним значком, відомим застосунком або словами. */
+    private fun isUp(sbn: StatusBarNotification, title: String, text: String): Boolean? {
+        val icon = sbn.notification.smallIcon?.takeIf { it.type == Icon.TYPE_RESOURCE }?.resId
+        return when {
+            icon == android.R.drawable.stat_sys_upload -> true
+            icon == android.R.drawable.stat_sys_download -> false
+            sbn.packageName in DOWNLOADERS -> false
+            else -> LiveText.isUp("$title $text")
+        }
     }
 
     private fun pending(x: Bundle, key: String): PendingIntent? =
@@ -389,3 +402,5 @@ class NotifService : NotificationListenerService() {
         }
     }
 }
+
+private val DOWNLOADERS = setOf("com.android.providers.downloads", "com.android.vending")

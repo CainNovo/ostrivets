@@ -18,6 +18,11 @@ enum class Spread(val title: String) {
     EVEN("Рівномірно"), UNEVEN("Нерівномірно"), SHORT("Нерівномірно для коротких подій")
 }
 
+private val UPLOAD_APPS = setOf(
+    "org.telegram.messenger", "org.telegram.messenger.web", "com.whatsapp",
+    "com.google.android.gm", "com.google.android.apps.docs",
+)
+
 data class Settings(
     val music: Boolean = true,
     val charging: Boolean = true,
@@ -35,6 +40,9 @@ data class Settings(
     val calendarsHidden: Set<String> = emptySet(),
     /** У компактному «Подія» замість назви. */
     val calendarNoName: Boolean = false,
+    /** Потік частинок, поки вибраний застосунок надсилає файл. */
+    val upload: Boolean = true,
+    val uploadApps: Set<String> = UPLOAD_APPS,
     /** Легка вібрація на жести острівця. */
     val haptics: Boolean = true,
     val hideFullscreen: Boolean = true,
@@ -95,6 +103,8 @@ object Prefs {
             calendarLead = p.getInt("calendarLead", d.calendarLead),
             calendarsHidden = p.getStringSet("calendarsHidden", emptySet())!!.toSet(),
             calendarNoName = p.getBoolean("calendarNoName", d.calendarNoName),
+            upload = p.getBoolean("upload", d.upload),
+            uploadApps = p.getStringSet("uploadApps", null)?.toSet() ?: d.uploadApps,
             haptics = p.getBoolean("haptics", d.haptics),
             hideFullscreen = p.getBoolean("hideFullscreen", d.hideFullscreen),
             idle = Idle.entries.find { it.name == p.getString("idle", null) } ?: d.idle,
@@ -134,6 +144,8 @@ object Prefs {
             putInt("calendarLead", s.calendarLead)
             putStringSet("calendarsHidden", s.calendarsHidden)
             putBoolean("calendarNoName", s.calendarNoName)
+            putBoolean("upload", s.upload)
+            putStringSet("uploadApps", s.uploadApps)
             putBoolean("haptics", s.haptics)
             putBoolean("hideFullscreen", s.hideFullscreen)
             putString("idle", s.idle.name)

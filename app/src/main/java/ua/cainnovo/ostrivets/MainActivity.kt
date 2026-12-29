@@ -58,6 +58,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
                     // Кожен розділ починається згори.
                     key(page) {
                         if (page == Page.APPS) AppsScreen { page = page.parent }
+                        else if (page == Page.UPLOAD) UploadAppsScreen { page = page.parent }
                         else MainScreen(access, ::connect, ::configure, page) { page = it }
                     }
                 }
@@ -195,9 +197,14 @@ class MainActivity : ComponentActivity() {
 /** Розділи налаштувань. */
 enum class Page(val title: String) {
     HOME("Острівець"), PERMISSIONS("Дозволи"), NOTES("Сповіщення"), EVENTS("Події"),
-    IDLE("Коли немає подій"), LOOK("Вигляд"), CHECK("Діагностика"), APPS("Застосунки");
+    IDLE("Коли немає подій"), LOOK("Вигляд"), CHECK("Діагностика"), APPS("Застосунки"), UPLOAD("Вивантаження");
 
-    val parent get() = if (this == APPS) NOTES else HOME
+    val parent
+        get() = when (this) {
+            APPS -> NOTES
+            UPLOAD -> EVENTS
+            else -> HOME
+        }
 }
 
 data class Access(
@@ -341,6 +348,15 @@ private fun MainScreen(
             Toggle("Низький заряд", s.lowBattery) { v -> set { it.copy(lowBattery = v) } }
             Hint("Живі події: дзвінки, навігація, завантаження та інше, що триває.")
         }
+                Section("Вивантаження") {
+                    Toggle("Показувати, що файл надсилається", s.upload) { v -> set { it.copy(upload = v) } }
+                    if (s.upload) OutlinedButton({ open(Page.UPLOAD) }, Modifier.fillMaxWidth()) { Text("Вибрати застосунки") }
+                    Hint(
+                        "Потік частинок з'являється, коли у вибраному застосунку телефон активно передає дані. " +
+                            "Рахується трафік усього телефона, тож копіювання фото в хмару теж додасться. " +
+                            "Відсоток видно, лише якщо застосунок сам його повідомляє."
+                    )
+                }
                 CalendarSection(access)
             }
             Page.IDLE -> {
@@ -505,7 +521,7 @@ private fun MainScreen(
         }
         Hint("Версія ${BuildConfig.VERSION_NAME}")
             }
-            Page.APPS -> Unit
+            Page.APPS, Page.UPLOAD -> Unit
         }
     }
 }
@@ -579,11 +595,11 @@ private fun StatusPicker(
 
 private data class AppRow(val pkg: String, val name: String, val icon: ImageBitmap?, val kind: AppKind)
 
+/** Застосунки телефона. */
 @Composable
-private fun AppsScreen(back: () -> Unit) {
+private fun loadApps(): State<List<AppRow>?> {
     val c = LocalContext.current
-    val s by Prefs.flow.collectAsState()
-    val apps by produceState<List<AppRow>?>(null) {
+    return produceState<List<AppRow>?>(null) {
         val recent = Hub.recentNotes.toMap()
         value = withContext(Dispatchers.IO) {
             val pm = c.packageManager
@@ -604,6 +620,35 @@ private fun AppsScreen(back: () -> Unit) {
                 )
         }
     }
+}
+
+@Composable
+private fun UploadAppsScreen(back: () -> Unit) {
+    val c = LocalContext.current
+    val s by Prefs.flow.collectAsState()
+    val apps by loadApps()
+    // Вибрані стоять угорі, але під час вибору рядки не перескакують.
+    val first = remember { s.uploadApps }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
+        TextButton(back) { Text("‹ Назад") }
+        Text("Де показувати вивантаження", style = MaterialTheme.typography.titleLarge)
+        val list = apps?.let { all -> remember(all) { all.sortedByDescending { it.pkg in first } } }
+        if (list == null) Hint("Завантажую список…")
+        else LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
+            items(list, key = { it.pkg }) { a ->
+                Toggle(a.name, a.pkg in s.uploadApps) { v ->
+                    Prefs.update(c) { it.copy(uploadApps = if (v) it.uploadApps + a.pkg else it.uploadApps - a.pkg) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppsScreen(back: () -> Unit) {
+    val c = LocalContext.current
+    val s by Prefs.flow.collectAsState()
+    val apps by loadApps()
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
         TextButton(back) { Text("‹ Назад") }
         Text("Застосунки й приватність", style = MaterialTheme.typography.titleLarge)

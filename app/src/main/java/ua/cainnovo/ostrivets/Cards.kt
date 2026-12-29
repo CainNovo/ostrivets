@@ -2,6 +2,9 @@ package ua.cainnovo.ostrivets
 
 import android.os.SystemClock
 import android.text.format.DateFormat
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -86,6 +90,7 @@ fun CardContent(e: Event, rows: List<List<Status>>, status: StatusData, wave: Co
             is AmbientEvent -> AmbientCard(e.data)
             StatusEvent -> StatusPanel(rows, status)
             is LiveEvent -> LiveCard(e)
+            is UploadEvent -> UploadCard(e)
             is ChargingEvent -> ChargingCard(e)
             is BriefEvent -> BriefCard(e)
             is MeetingEvent -> MeetingCard(e)
@@ -232,6 +237,26 @@ private fun ChargingCard(e: ChargingEvent) = Row(
         )
     }
     Icon(R.drawable.ic_bolt, Color.White, 44.dp)
+}
+
+@Composable
+private fun UploadCard(e: UploadEvent) = Column {
+    val text = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    // Цифри доростають плавно, а не стрибають щосекунди.
+    val bytes by animateFloatAsState(e.bytes.toFloat(), tween(900, easing = LinearEasing), label = "bytes")
+    val speed by animateFloatAsState(e.speed.toFloat(), tween(900, easing = LinearEasing), label = "speed")
+    Row(Modifier.fillMaxWidth().height((78 * text).dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.widthIn(max = 96.dp)) {
+            Label(e.app, Soft, 12.sp)
+            Label("Файл", Color.White, 16.sp)
+        }
+        Stream(2400, 6.dp, 6.dp, 15.dp, e.megabytes, e.flowing, Modifier.weight(1f).fillMaxHeight())
+        Column(Modifier.width((78 * text).dp), horizontalAlignment = Alignment.End) {
+            Label(Format.size(bytes.toLong()), StreamColor, 12.sp)
+            Label(Format.speed(speed.toLong()), StreamColor, 15.sp)
+        }
+    }
+    Row(Modifier.fillMaxWidth()) { GlassButton("Приховати") { Hub.dismissUpload() } }
 }
 
 @Composable

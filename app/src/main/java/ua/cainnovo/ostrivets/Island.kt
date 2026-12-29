@@ -197,6 +197,12 @@ fun Island(camera: Camera) {
                     val (l1, r1) = g.sides(full, 22f)
                     val sides = l0 + (l1 - l0) * p to r0 + (r1 - r0) * p
                     Box(Modifier.offset(x = left).size(lerp(pill.width.dp, full.width.dp, p), strip).alpha(alpha)) {
+                        val ends = g.stream(e)
+                        if (ends != null && alpha > 0f) Stream(
+                            1300, (Geometry.EDGE + ends.first).dp, (Geometry.EDGE + ends.second).dp, (s.heightDp * 0.14f).dp,
+                            (e as? UploadEvent)?.megabytes ?: 3f, (e as? UploadEvent)?.flowing ?: true,
+                            Modifier.matchParentSize(), reverse = (e as? LiveEvent)?.up == false, hole = g.holeIn(pill),
+                        )
                         Compact(
                             e, cameraDp, s, lerp(Geometry.EDGE.dp, 22.dp, p), g.lines,
                             around.alert.takeIf { x.badge(s, around) }, g.badgeLeft(e), sides,
@@ -363,6 +369,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                     Art(e.art, 20.dp, 5.dp)
                     Lines(e.title, Color.White, lines)
                 }
+                is UploadEvent -> Icon(R.drawable.ic_phone, Color.White, 18.dp, "Вивантаження")
                 is MeetingEvent -> {
                     Icon(R.drawable.ic_calendar, MeetingColor, 18.dp)
                     Lines(CompactSize.meetingName(e, s), Color.White, lines)
@@ -406,6 +413,7 @@ private fun Compact(e: Event, camera: Dp, s: Settings, padding: Dp, lines: Int, 
                     if (e.artist.isNotBlank()) Lines(e.artist, Muted, lines, TextAlign.End)
                     PlayIcon(e.playing, 20.dp)
                 }
+                is UploadEvent -> Icon(R.drawable.ic_cloud, StreamColor, 20.dp)
                 is MeetingEvent -> meetingLeft(e).let { Label(it, if (it == "зараз") MeetingColor else Color.White) }
                 is BriefEvent -> Label(e.short, if (e.kind == BriefKind.LOW_BATTERY || e.alert != null) Color(e.color) else Color.White)
                 is ChargingEvent -> Label("${e.percent}%", ChargeColor)

@@ -89,6 +89,26 @@ object Hub {
     private var timerDismissed: String? = null
     private var transient: Event? = null
 
+    private var upload: UploadEvent? = null
+    private var uploadDismissed = false
+
+    val inCall get() = live.values.any { it.kind == LiveKind.CALL || it.kind == LiveKind.INCOMING }
+
+    fun setUpload(e: UploadEvent?) {
+        if (e == upload) return
+        if (upload == null) chosen = null
+        // Приховане лишається прихованим, доки не скінчиться саме ця передача.
+        if (e == null) uploadDismissed = false
+        upload = e
+        refresh()
+    }
+
+    fun dismissUpload() {
+        uploadDismissed = true
+        _ui.value = _ui.value.copy(expanded = false)
+        refresh()
+    }
+
     /** Подія календаря, яку час показувати. */
     var meeting: MeetingEvent? = null
         private set
@@ -237,6 +257,7 @@ object Hub {
         when (e) {
             is MusicEvent -> musicDismissed = true
             is TimerEvent -> timerDismissed = e.key
+            is UploadEvent -> uploadDismissed = true
             is LiveEvent -> if (e.kind != LiveKind.INCOMING) liveDismissed += e.key
             else -> Unit
         }
@@ -253,6 +274,11 @@ object Hub {
             if (s.live) addAll(
                 live.values.filter { it.key !in liveDismissed && (it.pkg !in s.blocked || it.kind == LiveKind.INCOMING) }
             )
+            // Якщо застосунок сам показує відсоток, він точніший за виміряну швидкість.
+            upload?.takeIf { u ->
+                s.upload && !uploadDismissed &&
+                    !(s.live && live.values.any { it.pkg == u.pkg && it.kind == LiveKind.PROGRESS })
+            }?.let(::add)
             timer?.takeIf { s.timer && it.key != timerDismissed }?.let(::add)
             music?.takeIf { s.music && musicShown && !musicDismissed }?.let(::add)
         }.sortedBy { LiveText.rank(it) }
@@ -352,7 +378,7 @@ object Hub {
         if (_ui.value.expanded) return collapse()
         when (val e = _ui.value.event) {
             null, StatusEvent, is AmbientEvent -> return
-            is MusicEvent, is TimerEvent -> dismiss(e)
+            is MusicEvent, is TimerEvent, is UploadEvent -> dismiss(e)
             is LiveEvent -> if (e === transient) transient = null else dismiss(e)
             is NotesEvent -> notesDismissed = true
             is MeetingEvent -> return dismissMeeting(e)
