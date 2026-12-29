@@ -65,6 +65,13 @@ object LiveText {
         return if (up == down) null else up
     }
 
+    /**
+     * Чи це сповіщення про передачу, що триває. На позначку «триває» не зважаємо: Telegram її не ставить.
+     * Без відсотка віримо лише надсиланню, бо «очікування завантаження» може висіти годинами.
+     */
+    fun isTransfer(done: Int, max: Int, waiting: Boolean, up: Boolean?): Boolean =
+        if (waiting) up == true else max > 0 && done < max
+
     /** Порядок важливості постійних подій: менше число важливіше. */
     fun rank(e: Event): Int = when (e) {
         is LiveEvent -> when (e.kind) {

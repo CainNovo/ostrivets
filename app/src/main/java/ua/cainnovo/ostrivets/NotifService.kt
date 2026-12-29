@@ -87,7 +87,7 @@ class NotifService : NotificationListenerService() {
         val empty = x.getCharSequence(Notification.EXTRA_TITLE).isNullOrBlank() &&
             x.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank()
         if (!sbn.isClearable || empty || sbn.packageName == packageName ||
-            x.containsKey(Notification.EXTRA_MEDIA_SESSION)
+            x.containsKey(Notification.EXTRA_MEDIA_SESSION) || isTransfer(sbn)
         ) {
             shade -= sbn.key
         } else {
@@ -133,7 +133,7 @@ class NotifService : NotificationListenerService() {
         val text = x.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().trim()
         val up = if (max > 0 || waiting) isUp(sbn, title, text) else null
         val kind = when {
-            !sbn.isOngoing -> null
+            !sbn.isOngoing -> if (LiveText.isTransfer(done, max, waiting, up)) LiveKind.PROGRESS else null
             isCall && (callType == 1 || callType == 0 && answer != null) -> LiveKind.INCOMING
             isCall && (callType == 2 || hangUp != null) -> LiveKind.CALL
             n.category == Notification.CATEGORY_NAVIGATION -> LiveKind.NAV
@@ -186,6 +186,17 @@ class NotifService : NotificationListenerService() {
         )
     }
 
+    /** Передача файлу: показуємо її потоком, а не текстом сповіщення. */
+    private fun isTransfer(sbn: StatusBarNotification): Boolean {
+        val x = sbn.notification.extras
+        val max = x.getInt(Notification.EXTRA_PROGRESS_MAX)
+        val waiting = x.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)
+        if (max <= 0 && !waiting) return false
+        val title = x.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = x.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        return LiveText.isTransfer(x.getInt(Notification.EXTRA_PROGRESS), max, waiting, isUp(sbn, title, text))
+    }
+
     /** Напрямок: за системним значком, відомим застосунком або словами. */
     private fun isUp(sbn: StatusBarNotification, title: String, text: String): Boolean? {
         val icon = sbn.notification.smallIcon?.takeIf { it.type == Icon.TYPE_RESOURCE }?.resId
@@ -230,7 +241,7 @@ class NotifService : NotificationListenerService() {
         val s = Prefs.now
         val n = sbn.notification
         if (!s.notes || sbn.packageName == packageName || sbn.packageName in s.blocked) return false
-        if (sbn.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
+        if (sbn.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0 || isTransfer(sbn)) return false
         if (!first && n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0) return false
         if (n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return false
         when (n.category) {

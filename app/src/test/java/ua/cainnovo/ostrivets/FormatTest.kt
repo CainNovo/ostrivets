@@ -273,6 +273,14 @@ class FormatTest {
         assertEquals("1,5 ГБ", Format.size(1536 * mb))
     }
 
+    @Test fun transferNote() {
+        assertEquals(true, LiveText.isTransfer(0, 100, true, true))
+        assertEquals(true, LiveText.isTransfer(11, 100, false, null))
+        assertEquals(false, LiveText.isTransfer(100, 100, false, true))
+        assertEquals(false, LiveText.isTransfer(0, 0, true, false))
+        assertEquals(false, LiveText.isTransfer(0, 0, false, true))
+    }
+
     @Test fun direction() {
         assertEquals(true, LiveText.isUp("Telegram Надсилання відео…"))
         assertEquals(false, LiveText.isUp("Завантаження файлу"))
